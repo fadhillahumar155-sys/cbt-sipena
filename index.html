@@ -6,10 +6,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>SIPENA - Sistem Penilaian Akademik CBT Online</title>
 
+  <!-- Preconnect ke Server agar Koneksi Jauh Lebih Cepat -->
+  <link rel="preconnect" href="https://ljkbzxczfwtbvhkjziwq.supabase.co" crossorigin />
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
+  <link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin />
+
   <!-- Supabase JS Client v2 -->
-  <script type="text/javascript"
-    src="https://gc.kis.v2.scr.kaspersky-labs.com/FD126C42-EBFA-4E12-B309-BB3FDD723AC1/main.js?attr=AZ0wbtVObfkmCIYaMaQyXuBN08r6wpsj3tEJmgaxhiIypAWNL51x9YJvIYzm7MsvrdLMfBHQJo1tk_YNO_yHTtZbEzdwzDiJPLlnCfWyDiCJ_xkAV0CbXacwC7458mRF-zTn64V9esAjfhfEz6zRPbJbv-fzEC4fNzvhx3HaERjtmZBbP6iVSSXwtwffvqXTaNJ9rbuP524epM6EKsAV-EVZVZkZCMxGU3wbreGAZDj9B8fHYA5WL16paqeD9Qy2voVdP_Xw6s9g1Ek5_Nosl7qsnyrVxT1So9irz4SMsyC3AvcmcUk0X5SuQlOdLIBk"
-    charset="UTF-8"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 
   <!-- Tailwind CSS -->
@@ -21,7 +23,7 @@
   <!-- Google Fonts: Inter -->
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
 
-  <!-- MathJax 3 untuk merender rumus matematika, akar, kuadrat, pecahan, dll. -->
+  <!-- Konfigurasi MathJax 3 (Lazy-Load agar loading awal super cepat) -->
   <script>
     window.MathJax = {
       tex: {
@@ -33,8 +35,24 @@
         skipHtmlTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code']
       }
     };
+    window.__mathJaxLoading = false;
+    function ensureMathJaxLoaded(callback) {
+      if (window.MathJax && window.MathJax.typesetPromise) {
+        if (callback) callback();
+        return;
+      }
+      if (window.__mathJaxLoading) {
+        setTimeout(() => ensureMathJaxLoaded(callback), 150);
+        return;
+      }
+      window.__mathJaxLoading = true;
+      const s = document.createElement('script');
+      s.src = 'https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js';
+      s.async = true;
+      s.onload = () => { if (callback) callback(); };
+      document.head.appendChild(s);
+    }
   </script>
-  <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
 
   <style>
     body {
@@ -44,90 +62,27 @@
       overflow-x: hidden;
     }
 
-    .exam-font-sm {
-      font-size: 0.9rem;
-      line-height: 1.65;
-    }
+    .exam-font-sm { font-size: 0.9rem; line-height: 1.65; }
+    .exam-font-md { font-size: 1.05rem; line-height: 1.75; }
+    .exam-font-lg { font-size: 1.25rem; line-height: 1.85; }
 
-    .exam-font-md {
-      font-size: 1.05rem;
-      line-height: 1.75;
-    }
-
-    .exam-font-lg {
-      font-size: 1.25rem;
-      line-height: 1.85;
-    }
-
-    .rich-content p {
-      margin-bottom: 0.65rem;
-    }
-
-    .rich-content ul {
-      list-style-type: disc;
-      padding-left: 1.5rem;
-      margin-bottom: 0.65rem;
-    }
-
-    .rich-content ol {
-      list-style-type: decimal;
-      padding-left: 1.5rem;
-      margin-bottom: 0.65rem;
-    }
-
-    .rich-content table {
-      border-collapse: collapse;
-      width: 100%;
-      margin: 0.75rem 0;
-    }
-
-    .rich-content td,
-    .rich-content th {
-      border: 1px solid #cbd5e1;
-      padding: 0.45rem 0.65rem;
-    }
+    .rich-content p { margin-bottom: 0.65rem; }
+    .rich-content ul { list-style-type: disc; padding-left: 1.5rem; margin-bottom: 0.65rem; }
+    .rich-content ol { list-style-type: decimal; padding-left: 1.5rem; margin-bottom: 0.65rem; }
+    .rich-content table { border-collapse: collapse; width: 100%; margin: 0.75rem 0; }
+    .rich-content td, .rich-content th { border: 1px solid #cbd5e1; padding: 0.45rem 0.65rem; }
 
     /* Drag & Drop Menjodohkan */
-    .match-chip {
-      cursor: grab;
-      user-select: none;
-      transition: transform 0.15s ease, box-shadow 0.15s ease;
-    }
-
-    .match-chip:active {
-      cursor: grabbing;
-      transform: scale(0.98);
-    }
-
-    .match-dropzone {
-      min-height: 46px;
-      transition: all 0.2s ease;
-    }
-
-    .match-dropzone.drag-over {
-      border-color: #2563eb;
-      background-color: #eff6ff;
-      transform: scale(1.01);
-    }
+    .match-chip { cursor: grab; user-select: none; transition: transform 0.15s ease, box-shadow 0.15s ease; }
+    .match-chip:active { cursor: grabbing; transform: scale(0.98); }
+    .match-dropzone { min-height: 46px; transition: all 0.2s ease; }
+    .match-dropzone.drag-over { border-color: #2563eb; background-color: #eff6ff; transform: scale(1.01); }
 
     /* Custom scrollbar */
-    ::-webkit-scrollbar {
-      width: 6px;
-      height: 6px;
-    }
-
-    ::-webkit-scrollbar-track {
-      background: #f1f5f9;
-    }
-
-    ::-webkit-scrollbar-thumb {
-      background: #cbd5e1;
-      border-radius: 9999px;
-    }
-
-    ::-webkit-scrollbar-thumb:hover {
-      background: #94a3b8;
-    }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #f1f5f9; }
+    ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
   </style>
 </head>
 
@@ -314,7 +269,7 @@
   <!-- VIEW 3: HALAMAN PENGERJAAN UJIAN SISWA                                -->
   <!-- ===================================================================== -->
   <section id="view-student-exam" class="hidden flex-1 flex flex-col max-w-7xl w-full mx-auto p-3 sm:p-5 gap-4">
-    <!-- Banner Pengingat Layar Penuh (Muncul hanya jika fullscreen belum aktif / terkeluar) -->
+    <!-- Banner Pengingat Layar Penuh -->
     <div id="exam-fullscreen-banner"
       class="hidden bg-amber-50 border border-amber-300 rounded-2xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-950 shadow-sm">
       <div class="flex items-center gap-2 font-semibold">
@@ -370,9 +325,7 @@
       <!-- Kolom Kiri: Konten Soal & Opsi Jawaban -->
       <div
         class="lg:col-span-8 bg-white rounded-3xl shadow-sm border border-slate-200 p-5 sm:p-7 flex flex-col justify-between min-h-[440px]">
-        <div id="exam-question-area" class="exam-font-md space-y-5">
-          <!-- Dirender secara dinamis -->
-        </div>
+        <div id="exam-question-area" class="exam-font-md space-y-5"></div>
 
         <!-- Navigasi Sebelumnya / Ragu-Ragu / Berikutnya -->
         <div class="pt-6 mt-6 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3">
@@ -402,13 +355,9 @@
           <span id="exam-progress-mini" class="text-xs font-bold text-slate-500">0/0 Dijawab</span>
         </div>
 
-        <!-- Grid Nomor Soal -->
         <div id="exam-number-grid"
-          class="grid grid-cols-5 sm:grid-cols-6 lg:grid-cols-5 gap-2 max-h-[300px] overflow-y-auto pr-1">
-          <!-- Tombol nomor dirender dinamis -->
-        </div>
+          class="grid grid-cols-5 sm:grid-cols-6 lg:grid-cols-5 gap-2 max-h-[300px] overflow-y-auto pr-1"></div>
 
-        <!-- Keterangan Warna Navigasi -->
         <div class="bg-slate-50 rounded-2xl p-3 border border-slate-200/70 space-y-1.5 text-xs text-slate-600">
           <p class="font-bold text-slate-700 mb-1">Keterangan Warna:</p>
           <div class="grid grid-cols-2 gap-2">
@@ -431,7 +380,6 @@
           </div>
         </div>
 
-        <!-- TOMBOL SELESAI UJIAN WARNA HIJAU (1 TOMBOL DI BAWAH KETERANGAN NAVIGASI) -->
         <div class="pt-1">
           <button type="button" id="btn-finish-exam-green" onclick="openConfirmFinishModal()"
             class="w-full py-3.5 bg-gradient-to-r from-emerald-600 to-green-600 hover:from-emerald-700 hover:to-green-700 text-white font-extrabold rounded-2xl shadow-md hover:shadow-lg transition flex items-center justify-center gap-2 text-sm">
@@ -444,7 +392,7 @@
   </section>
 
   <!-- ===================================================================== -->
-  <!-- VIEW 4: HALAMAN SELESAI UJIAN (TANPA MENAMPILKAN SKOR KE SISWA)        -->
+  <!-- VIEW 4: HALAMAN SELESAI UJIAN                                         -->
   <!-- ===================================================================== -->
   <section id="view-student-finished" class="hidden flex-1 flex items-center justify-center p-4 sm:p-6">
     <div class="w-full max-w-md bg-white rounded-3xl shadow-xl border border-slate-200 p-7 text-center space-y-5">
@@ -481,11 +429,10 @@
   </section>
 
   <!-- ===================================================================== -->
-  <!-- VIEW 5: DASHBOARD ADMIN / GURU / PROKTOR (SIDEBAR NAVIGASI KIRI)      -->
+  <!-- VIEW 5: DASHBOARD ADMIN / GURU / PROKTOR                              -->
   <!-- ===================================================================== -->
   <section id="view-admin-dashboard" class="hidden flex-1 max-w-7xl w-full mx-auto p-3 sm:p-5">
     <div class="flex flex-col lg:flex-row gap-5 items-start">
-      <!-- SIDEBAR NAVIGASI KIRI -->
       <aside
         class="w-full lg:w-64 bg-white rounded-3xl shadow-sm border border-slate-200 p-4 space-y-4 shrink-0 lg:sticky lg:top-20">
         <div class="bg-gradient-to-br from-slate-900 to-blue-950 text-white rounded-2xl p-4">
@@ -550,9 +497,7 @@
         </div>
       </aside>
 
-      <!-- AREA KONTEN KANAN DASHBOARD -->
       <div class="flex-1 min-w-0 w-full space-y-5">
-
         <!-- TAB 1: PAKET & BUTIR SOAL -->
         <div id="admin-tab-paket" class="admin-tab-content space-y-5">
           <div class="bg-white rounded-3xl shadow-sm border border-slate-200 p-5 space-y-4">
@@ -590,7 +535,6 @@
             </div>
           </div>
 
-          <!-- PANEL KELOLA BUTIR SOAL (MUNCUL SAAT PAKET DIPILIH) -->
           <div id="panel-kelola-butir"
             class="hidden bg-white rounded-3xl shadow-sm border border-blue-200 p-5 space-y-4">
             <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
@@ -622,9 +566,7 @@
               </div>
             </div>
 
-            <div id="list-butir-soal" class="space-y-3">
-              <!-- Daftar butir soal dirender di sini -->
-            </div>
+            <div id="list-butir-soal" class="space-y-3"></div>
           </div>
         </div>
 
@@ -642,7 +584,6 @@
             </button>
           </div>
 
-          <!-- Filter Dropdown Kelas & Ruang + Pencarian -->
           <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-slate-50 p-3.5 rounded-2xl border border-slate-200">
             <div>
               <label class="block text-[11px] font-bold text-slate-600 uppercase mb-1">Filter Kelas</label>
@@ -697,7 +638,6 @@
             </button>
           </div>
 
-          <!-- Filter Dropdown Kelas & Ruang Nilai -->
           <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-slate-50 p-3.5 rounded-2xl border border-slate-200">
             <div>
               <label class="block text-[11px] font-bold text-slate-600 uppercase mb-1">Filter Kelas</label>
@@ -800,16 +740,15 @@
             </button>
           </form>
         </div>
-
       </div>
     </div>
   </section>
 
   <!-- ===================================================================== -->
-  <!-- MODALS                                                                -->
+  <!-- MODALS (BAGIAN 1: MODAL 1 - 5)                                        -->
   <!-- ===================================================================== -->
 
-  <!-- MODAL 1: LOGIN STAFF (ADMIN / GURU / PROKTOR) -->
+  <!-- MODAL 1: LOGIN STAFF -->
   <div id="modal-admin-login"
     class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
     <div class="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl space-y-4">
@@ -847,7 +786,7 @@
     </div>
   </div>
 
-  <!-- MODAL 2: KONFIRMASI SELESAI UJIAN (CUSTOM DIALOG) -->
+  <!-- MODAL 2: KONFIRMASI SELESAI UJIAN -->
   <div id="modal-confirm-finish"
     class="hidden fixed inset-0 z-50 bg-slate-900/65 backdrop-blur-sm flex items-center justify-center p-4">
     <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-5">
@@ -977,7 +916,6 @@
         </button>
       </div>
 
-      <!-- Toolbar Rumus Matematika & Format Teks Cepat -->
       <div
         class="bg-slate-900 text-white rounded-2xl p-2.5 flex flex-wrap items-center gap-1.5 text-xs sticky top-0 z-20 shadow">
         <span class="px-2 py-1 bg-blue-600 rounded-lg font-bold text-[11px] mr-1">Toolbar Rumus:</span>
@@ -1038,7 +976,6 @@
           </div>
         </div>
 
-        <!-- Pertanyaan + Live Preview -->
         <div class="space-y-2">
           <label class="block font-bold text-slate-700">Teks Pertanyaan (Gunakan $...$ untuk rumus MathJax)</label>
           <textarea id="q-edit-question" rows="4" required onfocus="setActiveMathTarget(this)"
@@ -1051,7 +988,6 @@
           </div>
         </div>
 
-        <!-- BLOK OPSI PG / PGK_MCMA -->
         <div id="editor-block-pg" class="space-y-3">
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div class="p-3 bg-slate-50 border border-slate-200 rounded-2xl space-y-1.5">
@@ -1151,7 +1087,6 @@
           </div>
         </div>
 
-        <!-- BLOK OPSI PGK_KATEGORI (BENAR / SALAH) -->
         <div id="editor-block-kategori" class="hidden space-y-3 bg-slate-50 p-4 rounded-2xl border border-slate-200">
           <div class="flex items-center justify-between">
             <label class="font-bold text-slate-800">Daftar Pernyataan &amp; Kunci (Benar / Salah)</label>
@@ -1163,7 +1098,6 @@
           <div id="kategori-rows-container" class="space-y-2"></div>
         </div>
 
-        <!-- BLOK OPSI PGK_MENJODOHKAN -->
         <div id="editor-block-menjodohkan" class="hidden space-y-3 bg-slate-50 p-4 rounded-2xl border border-slate-200">
           <div class="flex items-center justify-between">
             <label class="font-bold text-slate-800">Pasangan Premis (Kiri) &amp; Jawaban Jodohnya (Kanan)</label>
@@ -1193,7 +1127,7 @@
     </div>
   </div>
 
-  <!-- MODAL 5: PREVIEW SOAL (SIMULASI TAMPILAN UJIAN UNTUK GURU/ADMIN) -->
+  <!-- MODAL 5: PREVIEW SOAL -->
   <div id="modal-preview-soal"
     class="hidden fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5">
     <div class="bg-white rounded-3xl max-w-3xl w-full p-5 sm:p-6 shadow-2xl space-y-4 max-h-[90vh] flex flex-col">
@@ -1209,9 +1143,7 @@
         </button>
       </div>
 
-      <div id="preview-modal-body" class="flex-1 overflow-y-auto exam-font-md space-y-4 pr-1">
-        <!-- Isi soal preview dirender dinamis -->
-      </div>
+      <div id="preview-modal-body" class="flex-1 overflow-y-auto exam-font-md space-y-4 pr-1"></div>
 
       <div class="flex items-center justify-between pt-3 border-t border-slate-200">
         <button type="button" id="btn-prev-preview" onclick="navigatePreviewModal(-1)"
@@ -1390,7 +1322,7 @@
     </div>
   </div>
 
-  <!-- MODAL 9: NOTIFIKASI SISTEM & PERINGATAN KEAMANAN (PENGGANTI ALERT) -->
+  <!-- MODAL 9: NOTIFIKASI SISTEM & PERINGATAN KEAMANAN -->
   <div id="modal-system-notice"
     class="hidden fixed inset-0 z-[60] bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4">
     <div class="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl text-center space-y-4">
@@ -1442,10 +1374,7 @@
   <!-- ===================================================================== -->
   <script>
     /* =======================================================================
-     * 0. FALLBACK MOCK SERVER JIKA DIBUKA DI LUAR GOOGLE APPS SCRIPT
-     * ======================================================================= */
-    /* =======================================================================
-     * 0. KONFIGURASI & ADAPTER SUPABASE (PENGGANTI GOOGLE APPS SCRIPT)
+     * 0. KONFIGURASI & ADAPTER SUPABASE
      * ======================================================================= */
     const SUPABASE_CONFIG = {
       URL: 'https://ljkbzxczfwtbvhkjziwq.supabase.co',
@@ -2363,23 +2292,38 @@
       modal.classList.remove('hidden');
     }
 
+    function applyBootstrapDataToUI(boot) {
+      if (!boot) return;
+      const cfg = boot.settings;
+      if (cfg) {
+        if (cfg.logoUrl) document.getElementById('app-logo').src = cfg.logoUrl;
+        if (cfg.title) document.getElementById('app-title').textContent = cfg.title;
+        if (cfg.subtitle) document.getElementById('app-subtitle').textContent = cfg.subtitle;
+        document.getElementById('set-logo-url').value = cfg.logoUrl || '';
+        document.getElementById('set-app-title').value = cfg.title || '';
+        document.getElementById('set-app-subtitle').value = cfg.subtitle || '';
+      }
+      const levels = boot.levels || [];
+      const sel = document.getElementById('login-tingkat');
+      const prevVal = sel.value;
+      sel.innerHTML = '<option value="">-- Pilih Tingkat --</option>' +
+        levels.map(l => `<option value="${l}">${l}</option>`).join('');
+      if (prevVal && levels.includes(prevVal)) sel.value = prevVal;
+    }
+
     function bootstrapInitialPageFast() {
+      try {
+        const cached = localStorage.getItem('SIPENA_BOOT_CACHE_V1');
+        if (cached) applyBootstrapDataToUI(JSON.parse(cached));
+      } catch (e) { }
+
       google.script.run
         .withSuccessHandler(boot => {
           if (!boot) return;
-          const cfg = boot.settings;
-          if (cfg) {
-            if (cfg.logoUrl) document.getElementById('app-logo').src = cfg.logoUrl;
-            if (cfg.title) document.getElementById('app-title').textContent = cfg.title;
-            if (cfg.subtitle) document.getElementById('app-subtitle').textContent = cfg.subtitle;
-            document.getElementById('set-logo-url').value = cfg.logoUrl || '';
-            document.getElementById('set-app-title').value = cfg.title || '';
-            document.getElementById('set-app-subtitle').value = cfg.subtitle || '';
-          }
-          const levels = boot.levels || [];
-          const sel = document.getElementById('login-tingkat');
-          sel.innerHTML = '<option value="">-- Pilih Tingkat --</option>' +
-            levels.map(l => `<option value="${l}">${l}</option>`).join('');
+          applyBootstrapDataToUI(boot);
+          try {
+            localStorage.setItem('SIPENA_BOOT_CACHE_V1', JSON.stringify(boot));
+          } catch (e) { }
         })
         .withFailureHandler(() => {
           loadAppHeaderAndSettings();
@@ -2389,9 +2333,11 @@
     }
 
     function triggerMathJax(el) {
-      if (window.MathJax && window.MathJax.typesetPromise) {
-        window.MathJax.typesetPromise(el ? [el] : undefined).catch(() => { });
-      }
+      ensureMathJaxLoaded(() => {
+        if (window.MathJax && window.MathJax.typesetPromise) {
+          window.MathJax.typesetPromise(el ? [el] : undefined).catch(() => { });
+        }
+      });
     }
 
     function normalizeClientDriveUrl(url) {
@@ -2508,7 +2454,6 @@
       e.preventDefault();
       if (!APP_STATE.student) return;
 
-      // Panggil Fullscreen & Wake Lock langsung di dalam event klik pengguna agar 100% diizinkan browser
       requestFullScreenAndWakeLock();
 
       const token = document.getElementById('input-exam-token').value.trim();
@@ -2530,7 +2475,6 @@
           let initialRagu = {};
           let remainingSec = (Number(res.durationMinutes) || 60) * 60;
 
-          // Pulihkan progres sebelumnya jika siswa sempat refresh/putus internet/login ulang
           if (res.savedProgress && Object.keys(res.savedProgress.answers || {}).length > 0) {
             const sp = res.savedProgress;
             if (Array.isArray(sp.questionOrder) && sp.questionOrder.length === orderedQuestions.length) {
@@ -2691,7 +2635,6 @@
         }
       } catch (e) { }
 
-      // Fallback anti-sleep untuk browser Android/iOS yang tidak mendukung WakeLock API penuh
       try {
         if (!APP_STATE.exam.noSleepVideoEl) {
           const vid = document.createElement('video');
@@ -2708,7 +2651,6 @@
           vid.style.bottom = '0';
           vid.style.right = '0';
 
-          // Buat stream kanvas minimal 1fps agar layar perangkat tetap terjaga (always-on)
           const canvas = document.createElement('canvas');
           canvas.width = 2;
           canvas.height = 2;
@@ -2762,7 +2704,6 @@
     }
 
     function setupAntiCheatListeners() {
-      // Setiap interaksi sentuhan/klik saat ujian otomatis memperbarui kunci layar tetap menyala
       ['touchstart', 'click', 'keydown'].forEach(evt => {
         document.addEventListener(evt, () => {
           if (APP_STATE.exam.active && !document.hidden) {
@@ -2969,7 +2910,6 @@
         ${q.image ? `<div class="my-3"><img src="${q.image}" onerror="this.style.display='none'" class="max-h-72 rounded-2xl border border-slate-200 shadow-sm" /></div>` : ''}
       `;
 
-      // 1. PILIHAN GANDA TUNGGAL
       if (!q.type || q.type === 'PG') {
         const letters = ['A', 'B', 'C', 'D', 'E'].filter(L => (q.options && q.options[L]) || (q.optionImages && q.optionImages[L]));
         html += `<div class="space-y-2.5 pt-2">` + letters.map(L => {
@@ -2989,10 +2929,7 @@
             </button>
           `;
         }).join('') + `</div>`;
-      }
-
-      // 2. PILIHAN GANDA KOMPLEKS MCMA (MULTI CHECKBOX)
-      else if (q.type === 'PGK_MCMA') {
+      } else if (q.type === 'PGK_MCMA') {
         const letters = ['A', 'B', 'C', 'D', 'E'].filter(L => (q.options && q.options[L]) || (q.optionImages && q.optionImages[L]));
         const selectedArr = Array.isArray(currentAns) ? currentAns : [];
         html += `<p class="text-xs font-bold text-indigo-700 bg-indigo-50 px-3 py-1.5 rounded-xl inline-block">Pilih lebih dari satu jawaban yang benar:</p>
@@ -3013,10 +2950,7 @@
             </button>
           `;
         }).join('') + `</div>`;
-      }
-
-      // 3. PILIHAN GANDA KOMPLEKS KATEGORI (BENAR / SALAH KLIK LANGSUNG)
-      else if (q.type === 'PGK_KATEGORI') {
+      } else if (q.type === 'PGK_KATEGORI') {
         const statements = q.statements || [];
         const cats = (q.categories && q.categories.length) ? q.categories : ['Benar', 'Salah'];
         const ansObj = (currentAns && typeof currentAns === 'object') ? currentAns : {};
@@ -3058,10 +2992,7 @@
             </table>
           </div>
         `;
-      }
-
-      // 4. MENJODOHKAN (TARIK & GESER / DRAG & DROP + TAP-TO-MATCH)
-      else if (q.type === 'PGK_MENJODOHKAN') {
+      } else if (q.type === 'PGK_MENJODOHKAN') {
         const leftItems = q.statements || [];
         const rightPool = q.categories || [];
         const ansObj = (currentAns && typeof currentAns === 'object') ? currentAns : {};
@@ -3072,7 +3003,6 @@
             <span>Tarik &amp; geser kartu jawaban di bawah ke kotak pasangan yang sesuai (atau klik kartu lalu klik kotak tujuan).</span>
           </div>
 
-          <!-- Bank Kartu Jawaban yang Bisa Digeser -->
           <div class="bg-slate-100 p-3.5 rounded-2xl border border-slate-200 flex flex-wrap gap-2">
             ${rightPool.map((optText, rIdx) => `
               <div draggable="true"
@@ -3085,7 +3015,6 @@
             `).join('')}
           </div>
 
-          <!-- Daftar Premis Kiri & Zona Drop -->
           <div class="space-y-2.5">
             ${leftItems.map((prem, lIdx) => {
           const matchedVal = ansObj[lIdx] || '';
@@ -3141,7 +3070,6 @@
       persistExamProgress(true);
     }
 
-    // Drag & Drop + Tap-to-Match Helpers
     let ACTIVE_DRAG_MATCH = null;
 
     function onMatchDragStart(e, qId, rIdx) {
@@ -3337,7 +3265,6 @@
           if (!res || !res.success) {
             return showSystemNotice(res ? res.message : 'Login gagal.', 'Login Staff Ditolak', true);
           }
-          // Bersihkan sisa state butir soal milik guru/admin sebelumnya agar tidak pernah bocor
           resetAdminQuestionWorkspace();
           APP_STATE.staff = res;
           closeAdminLoginModal();
@@ -3600,7 +3527,6 @@
     }
 
     function selectPackageForQuestions(kodeSoal, mapel, forceReload = false) {
-      // Proteksi ketat: pastikan guru hanya bisa membuka paket soal sesuai mata pelajaran miliknya
       if (APP_STATE.staff && APP_STATE.staff.role === 'guru') {
         const allowedMapels = getGuruSubjectsList(APP_STATE.staff.mata).map(m => m.toLowerCase());
         if (!allowedMapels.includes(String(mapel || '').trim().toLowerCase())) {
@@ -3615,7 +3541,6 @@
       document.getElementById('active-pkg-mapel').textContent = mapel;
       document.getElementById('panel-kelola-butir').classList.remove('hidden');
 
-      // Gunakan cache lokal jika tersedia agar loading instan tanpa menunggu pembacaan ulang
       if (!forceReload && APP_STATE.adminData.questionsCache[kodeSoal]) {
         APP_STATE.adminData.activeQuestions = APP_STATE.adminData.questionsCache[kodeSoal];
         renderButirSoalList();
@@ -3627,7 +3552,6 @@
 
       const reqCode = kodeSoal;
       google.script.run.withSuccessHandler(qs => {
-        // Cegah race-condition jika guru sudah berpindah paket atau logout
         if (APP_STATE.adminData.activePackageCode !== reqCode) return;
         const cleanList = qs || [];
         APP_STATE.adminData.questionsCache[reqCode] = cleanList;
@@ -4423,7 +4347,6 @@
 
           const maxQ = Math.max(1, Number(res.maxQuestions) || 1);
 
-          // SHEET 1: REKAP NILAI
           const sheet1Header = ['No', 'No Peserta / NISN', 'Nama Siswa', 'Kelas', 'Ruang', 'Mata Pelajaran', 'Kode Soal', 'Skor Akhir', 'Waktu Selesai'];
           const sheet1Rows = [
             `<Row ss:Height="24">${sheet1Header.map(h => buildCell(h, 'String', 'Header')).join('')}</Row>`,
@@ -4440,11 +4363,9 @@
             ].join('')}</Row>`)
           ].join('');
 
-          // SHEET 2: ANALISIS BUTIR SOAL (0 = MERAH, 1 = HIJAU + RUMUS EXCEL AKTIF + KETERANGAN WARNA)
           const soalCols = Array.from({ length: maxQ }, (_, i) => `No. ${i + 1}`);
           const sheet2Header = ['No', 'No Peserta', 'Nama Siswa', 'Kelas', 'Mata Pelajaran', 'Kode Soal', ...soalCols, 'Total Benar', 'Jumlah Soal', 'Skor Akhir (Rumus)'];
 
-          // Baris 1 & 2: Keterangan Warna / Legenda Visual
           const legendRow1 = `<Row ss:Height="22">
             ${buildCell('KETERANGAN WARNA ANALISIS:', 'String', 'LegendTitle')}
             ${buildCell('1 = BENAR PENUH (Hijau)', 'String', 'CorrectCell')}
@@ -4453,11 +4374,8 @@
             ${buildCell('Skor akhir otomatis dihitung dengan rumus Excel', 'String', 'LegendNote')}
           </Row>`;
           const blankSpacerRow = `<Row ss:Height="10"></Row>`;
-
-          // Baris 3: Header Tabel Analisis
           const sheet2HeaderRow = `<Row ss:Height="24">${sheet2Header.map(h => buildCell(h, 'String', 'Header')).join('')}</Row>`;
 
-          // Baris Data Siswa pada Sheet 2
           const sheet2DataRows = records.map((r, idx) => {
             const itemResults = Array.isArray(r.itemResults) ? r.itemResults : [];
             const soalCells = [];
@@ -4472,7 +4390,6 @@
               }
             }
 
-            // Offset kolom relatif (R1C1) untuk rumus SUM, COUNT, dan Skor Akhir
             const firstItemOffset = -maxQ;
             const lastItemOffset = -1;
 
@@ -4647,6 +4564,7 @@
         subtitle: document.getElementById('set-app-subtitle').value.trim()
       };
       google.script.run.withSuccessHandler(() => {
+        try { localStorage.removeItem('SIPENA_BOOT_CACHE_V1'); } catch (err) { }
         bootstrapInitialPageFast();
         showSystemNotice('Pengaturan sekolah berhasil disimpan dan diperbarui.');
       }).saveAppSettings(payload);
