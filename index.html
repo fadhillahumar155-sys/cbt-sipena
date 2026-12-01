@@ -2772,26 +2772,23 @@
         for (const m of mutations) {
           for (const node of m.addedNodes) {
             if (node.nodeType !== 1) continue;
-            const idCls = ((node.id || '') + ' ' + (typeof node.className === 'string' ? node.className : '')).toLowerCase();
-            const isForeignExtension =
-              node.tagName === 'IFRAME' ||
-              idCls.includes('monica') ||
-              idCls.includes('sider') ||
-              idCls.includes('merlin') ||
-              idCls.includes('chatgpt') ||
-              idCls.includes('grammarly') ||
-              idCls.includes('copilot') ||
-              idCls.includes('ext-') ||
-              (node.parentElement === document.body && !['HEADER', 'MAIN', 'SECTION', 'DIV', 'VIDEO', 'SCRIPT'].includes(node.tagName));
+            const rawId = String(node.id || '').toLowerCase();
+            const rawCls = typeof node.className === 'string' ? node.className.toLowerCase() : '';
+            const combined = rawId + ' ' + rawCls;
 
-            if (isForeignExtension) {
-              triggerCheatViolation(`EKSTENSI AI / SKRIP ASING TERDETEKSI (${node.tagName}${node.id ? '#' + node.id : ''})`);
+            // Abaikan elemen bawaan MathJax & aplikasi SIPENA sendiri
+            if (combined.includes('mjx') || combined.includes('mathjax')) continue;
+
+            // Hanya tangkap ekstensi AI spesifik yang menyuntikkan overlay ke layar
+            const aiKeywords = ['monica-', 'sider-', 'merlin-', 'chatgpt-sidebar', 'maxai-', 'harpa-'];
+            if (aiKeywords.some(kw => combined.includes(kw))) {
+              triggerCheatViolation(`EKSTENSI AI TERDETEKSI (${node.tagName})`);
               return;
             }
           }
         }
       });
-      EXAM_DOM_OBSERVER.observe(document.documentElement, { childList: true, subtree: true });
+      EXAM_DOM_OBSERVER.observe(document.body, { childList: true, subtree: false });
     }
 
     function isFullscreenActive() {
