@@ -1416,6 +1416,30 @@
     </div>
   </div>
 
+<!-- MODAL 11: PERINGATAN DETEKSI DIAM / TERTIDUR (IDLE WARNING) -->
+  <div id="modal-idle-warning"
+    class="hidden fixed inset-0 z-[70] bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl border-2 border-amber-400 text-center space-y-4">
+      <div class="w-16 h-16 mx-auto rounded-full bg-amber-100 text-amber-600 flex items-center justify-center text-3xl animate-bounce">
+        <i class="fas fa-user-clock"></i>
+      </div>
+      <div class="space-y-1.5">
+        <h3 class="font-extrabold text-slate-900 text-lg">Apakah Anda Masih Mengerjakan?</h3>
+        <p class="text-xs text-slate-600 leading-relaxed">
+          Tidak terdeteksi aktivitas pada layar ujian selama <strong>2 menit</strong>. Klik tombol di bawah untuk melanjutkan ujian.
+        </p>
+      </div>
+      <div class="bg-rose-50 border border-rose-200 rounded-2xl py-3 px-4">
+        <p class="text-[11px] font-bold text-rose-700 uppercase tracking-wider">Otomatis Terkunci Dalam</p>
+        <p class="text-3xl font-black font-mono text-rose-600 mt-0.5"><span id="idle-countdown-sec">20</span> <span class="text-sm font-bold">detik</span></p>
+      </div>
+      <button type="button" onclick="acknowledgeIdleWarning()"
+        class="w-full py-3.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white font-extrabold rounded-2xl shadow-lg text-sm transition flex items-center justify-center gap-2">
+        <i class="fas fa-check-circle"></i> Ya, Lanjutkan Ujian
+      </button>
+    </div>
+  </div>
+  
   <!-- Pelindung Layar Hitam & Watermark Identitas Siswa -->
   <div id="exam-privacy-curtain">
     <div class="space-y-2">
@@ -2762,7 +2786,11 @@
     function setPrivacyCurtain(show) {
       const curtain = document.getElementById('exam-privacy-curtain');
       if (!curtain) return;
-      curtain.style.display = (show && APP_STATE.exam.active) ? 'flex' : 'none';
+      const isVisible = !!(show && APP_STATE.exam.active);
+      curtain.style.display = isVisible ? 'flex' : 'none';
+      if (isVisible && navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText('').catch(() => {});
+      }
     }
 
     function startExtensionInjectionGuard() {
@@ -2908,9 +2936,11 @@
     }
 
     function setupAntiCheatListeners() {
-      ['touchstart', 'click', 'keydown', 'scroll'].forEach(evt => {
+      ['touchstart', 'mousemove', 'click', 'keydown', 'scroll'].forEach(evt => {
         document.addEventListener(evt, () => {
-          EXAM_LAST_TOUCH_TS = Date.now();
+          if (!EXAM_IDLE_WARNING_OPEN) {
+            EXAM_LAST_TOUCH_TS = Date.now();
+          }
           if (APP_STATE.exam.active && !document.hidden) {
             acquireScreenWakeLock();
           }
@@ -2987,21 +3017,20 @@
         if (APP_STATE.exam.active && !APP_STATE.exam.submitting && document.hidden) {
           setPrivacyCurtain(true);
           const idleSec = Math.round((Date.now() - EXAM_LAST_TOUCH_TS) / 1000);
-          const kategori = idleSec >= 90
+          const kategori = idleSec >= 120
             ? `TERTIDUR / LAYAR MATI SENDIRI (Diam ${idleSec} dtk)`
             : `NYONTEK TAB LAIN / BUKA APLIKASI`;
           triggerCheatViolation(kategori);
         }
       });
 
-      // 5. Kehilangan Fokus (Screenshot OS / Snipping Tool / Floating App / Notif)
       window.addEventListener('blur', () => {
         if (!APP_STATE.exam.active || APP_STATE.exam.submitting) return;
         setPrivacyCurtain(true);
         setTimeout(() => {
           if (!APP_STATE.exam.active || APP_STATE.exam.submitting) return;
           const idleSec = Math.round((Date.now() - EXAM_LAST_TOUCH_TS) / 1000);
-          const kategori = idleSec >= 90
+          const kategori = idleSec >= 120
             ? `TERTIDUR / LAYAR MATI SENDIRI (Diam ${idleSec} dtk)`
             : `COBA SCREENSHOT LAYAR / BUKA APLIKASI MELAYANG`;
           triggerCheatViolation(kategori);
@@ -3025,6 +3054,7 @@
 
     function triggerCheatViolation(reason) {
       if (!APP_STATE.exam.active || APP_STATE.exam.submitting) return;
+      closeIdleWarningModalOnly();
 
       const currentNo = (APP_STATE.exam.currentIndex || 0) + 1;
       const qs = APP_STATE.exam.questions || [];
@@ -3086,13 +3116,77 @@
     /* =======================================================================
      * 5. TIMER & NAVIGASI SOAL SISWA (4 JENIS SOAL INTERAKTIF)
      * ======================================================================= */
+    let EXAM_IDLE_WARNING_OPEN = false;
+    let EXAM_IDLE_COUNTDOWN_INTERVAL = null;
+    let EXAM_IDLE_SECONDS_LEFT = 20;
+    const IDLE_TRIGGER_LIMIT_SEC = 120; // 2 menit diam memicu peringatan
+    const IDLE_FINAL_EXEMPT_SEC = 120;  // Nonaktif di 2 menit terakhir ujian
+
+    function checkStudentIdleActivity() {
+      if (!APP_STATE.exam.active || APP_STATE.exam.submitting) return;
+      if (APP_STATE.exam.durationSeconds <= IDLE_FINAL_EXEMPT_SEC) return;
+      if (EXAM_IDLE_WARNING_OPEN) return;
+
+      const idleSec = Math.floor((Date.now() - EXAM_LAST_TOUCH_TS) / 1000);
+      if (idleSec >= IDLE_TRIGGER_LIMIT_SEC) {
+        openIdleWarningModal();
+      }
+    }
+
+    function openIdleWarningModal() {
+      if (EXAM_IDLE_WARNING_OPEN || !APP_STATE.exam.active || APP_STATE.exam.submitting) return;
+      EXAM_IDLE_WARNING_OPEN = true;
+      EXAM_IDLE_SECONDS_LEFT = 20;
+
+      const modal = document.getElementById('modal-idle-warning');
+      const secEl = document.getElementById('idle-countdown-sec');
+      if (secEl) secEl.textContent = EXAM_IDLE_SECONDS_LEFT;
+      if (modal) modal.classList.remove('hidden');
+
+      try { if (navigator.vibrate) navigator.vibrate([200, 100, 200]); } catch (e) { }
+
+      clearInterval(EXAM_IDLE_COUNTDOWN_INTERVAL);
+      EXAM_IDLE_COUNTDOWN_INTERVAL = setInterval(() => {
+        if (!APP_STATE.exam.active || !EXAM_IDLE_WARNING_OPEN) {
+          closeIdleWarningModalOnly();
+          return;
+        }
+        EXAM_IDLE_SECONDS_LEFT--;
+        if (secEl) secEl.textContent = Math.max(0, EXAM_IDLE_SECONDS_LEFT);
+
+        if (EXAM_IDLE_SECONDS_LEFT <= 0) {
+          closeIdleWarningModalOnly();
+          triggerCheatViolation('TERTIDUR / TIDAK ADA AKTIVITAS (Diam > 2 menit + tidak merespons peringatan 20 dtk)');
+        }
+      }, 1000);
+    }
+
+    function closeIdleWarningModalOnly() {
+      EXAM_IDLE_WARNING_OPEN = false;
+      clearInterval(EXAM_IDLE_COUNTDOWN_INTERVAL);
+      EXAM_IDLE_COUNTDOWN_INTERVAL = null;
+      const modal = document.getElementById('modal-idle-warning');
+      if (modal) modal.classList.add('hidden');
+    }
+
+    function acknowledgeIdleWarning() {
+      EXAM_LAST_TOUCH_TS = Date.now();
+      closeIdleWarningModalOnly();
+      if (APP_STATE.exam.active && !document.hidden) {
+        requestFullScreenAndWakeLock();
+      }
+    }
+
     function startExamTimer() {
+      EXAM_LAST_TOUCH_TS = Date.now();
+      closeIdleWarningModalOnly();
       clearInterval(APP_STATE.exam.timerInterval);
       updateTimerDisplay();
       APP_STATE.exam.timerInterval = setInterval(() => {
         if (!APP_STATE.exam.active) return;
         APP_STATE.exam.durationSeconds--;
         updateTimerDisplay();
+        checkStudentIdleActivity();
         if (APP_STATE.exam.durationSeconds % 15 === 0) {
           persistExamProgress(true);
         }
@@ -3456,6 +3550,7 @@
     function submitExamNow(isAutoTimeout = false) {
       if (APP_STATE.exam.submitting) return;
       APP_STATE.exam.submitting = true;
+      closeIdleWarningModalOnly();
 
       const btnConfirm = document.getElementById('btn-confirm-submit-exam');
       if (btnConfirm) {
