@@ -2994,7 +2994,7 @@
         }
       });
 
-      // 5. Kehilangan Fokus (Beri jeda 120ms agar tombol PrintScreen Windows 11 tertangkap lebih dulu)
+      // 5. Kehilangan Fokus (Screenshot OS / Snipping Tool / Floating App / Notif)
       window.addEventListener('blur', () => {
         if (!APP_STATE.exam.active || APP_STATE.exam.submitting) return;
         setPrivacyCurtain(true);
@@ -3003,7 +3003,7 @@
           const idleSec = Math.round((Date.now() - EXAM_LAST_TOUCH_TS) / 1000);
           const kategori = idleSec >= 90
             ? `TERTIDUR / LAYAR MATI SENDIRI (Diam ${idleSec} dtk)`
-            : `BUKA NOTIFIKASI / APLIKASI MELAYANG / SCREENSHOT OS`;
+            : `COBA SCREENSHOT LAYAR / BUKA APLIKASI MELAYANG`;
           triggerCheatViolation(kategori);
         }, 120);
       });
