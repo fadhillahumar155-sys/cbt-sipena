@@ -83,6 +83,47 @@
     ::-webkit-scrollbar-track { background: #f1f5f9; }
     ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 9999px; }
     ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+
+    /* Anti-Copy & Anti-Select saat ujian */
+    #view-student-exam {
+      -webkit-user-select: none;
+      -moz-user-select: none;
+      -ms-user-select: none;
+      user-select: none;
+      -webkit-touch-callout: none;
+    }
+
+    /* Layar Hitam Pelindung (Anti-Screenshot / Keluar Fokus) */
+    #exam-privacy-curtain {
+      position: fixed;
+      inset: 0;
+      z-index: 9999;
+      background: #020617;
+      color: #f8fafc;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 2rem;
+    }
+
+    /* Watermark Identitas Siswa Transparan di Atas Soal */
+    #exam-watermark-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 25;
+      pointer-events: none;
+      overflow: hidden;
+      opacity: 0.065;
+      display: none;
+      flex-wrap: wrap;
+      gap: 2.5rem;
+      padding: 1.5rem;
+      transform: rotate(-18deg) scale(1.2);
+      font-weight: 800;
+      font-size: 0.85rem;
+      color: #0f172a;
+    }
   </style>
 </head>
 
@@ -240,9 +281,9 @@
           <p class="font-bold flex items-center gap-1.5"><i class="fas fa-shield-alt text-amber-600"></i> Tata Tertib
             &amp; Keamanan Ujian:</p>
           <ul class="list-disc pl-5 space-y-0.5 text-amber-800">
-            <li>Dilarang membuka tab lain, menu browser, atau membagi layar (<em>Split Screen</em>).</li>
-            <li>Pelanggaran keamanan otomatis mengunci akun peserta dan melaporkan ke pengawas.</li>
-            <li>Jawaban tersimpan otomatis setiap perubahan soal (aman jika halaman ter-refresh).</li>
+            <li>Aktifkan mode <strong>Jangan Ganggu (Do Not Disturb)</strong> sebelum memulai ujian.</li>
+            <li>Dilarang membuka tab lain, notifikasi, screenshot, menu browser, atau membagi layar (<em>Split Screen</em>).</li>
+            <li>Pelanggaran keamanan otomatis mengunci akun peserta dan melaporkan posisi soal ke pengawas.</li>
           </ul>
         </div>
 
@@ -269,7 +310,6 @@
   <!-- VIEW 3: HALAMAN PENGERJAAN UJIAN SISWA                                -->
   <!-- ===================================================================== -->
   <section id="view-student-exam" class="hidden flex-1 flex flex-col max-w-7xl w-full mx-auto p-3 sm:p-5 gap-4">
-    <!-- Banner Pengingat Layar Penuh -->
     <div id="exam-fullscreen-banner"
       class="hidden bg-amber-50 border border-amber-300 rounded-2xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-950 shadow-sm">
       <div class="flex items-center gap-2 font-semibold">
@@ -283,7 +323,6 @@
       </button>
     </div>
 
-    <!-- Bar Info Atas Ujian -->
     <div
       class="bg-white rounded-2xl shadow-sm border border-slate-200 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
       <div class="flex items-center gap-3">
@@ -301,7 +340,6 @@
       </div>
 
       <div class="flex items-center gap-2 sm:gap-3">
-        <!-- Pengatur Ukuran Font -->
         <div class="hidden md:flex items-center gap-1 bg-slate-100 p-1 rounded-xl">
           <button type="button" onclick="setExamFontSize('sm')"
             class="px-2 py-1 text-xs font-bold rounded-lg hover:bg-white">A-</button>
@@ -311,7 +349,6 @@
             class="px-2 py-1 text-xs font-bold rounded-lg hover:bg-white">A+</button>
         </div>
 
-        <!-- Timer Sisa Waktu -->
         <div
           class="flex items-center gap-2 px-3.5 py-1.5 bg-slate-900 text-white rounded-xl font-mono font-bold text-sm sm:text-base shadow-inner">
           <i class="fas fa-clock text-amber-400"></i>
@@ -320,14 +357,11 @@
       </div>
     </div>
 
-    <!-- Layout Utama: Kiri Area Soal, Kanan Navigasi Nomor + Tombol Selesai Hijau -->
     <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 flex-1 items-start">
-      <!-- Kolom Kiri: Konten Soal & Opsi Jawaban -->
       <div
         class="lg:col-span-8 bg-white rounded-3xl shadow-sm border border-slate-200 p-5 sm:p-7 flex flex-col justify-between min-h-[440px]">
         <div id="exam-question-area" class="exam-font-md space-y-5"></div>
 
-        <!-- Navigasi Sebelumnya / Ragu-Ragu / Berikutnya -->
         <div class="pt-6 mt-6 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3">
           <button type="button" id="btn-prev-question" onclick="navigateQuestion(-1)"
             class="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold rounded-xl text-xs sm:text-sm transition flex items-center gap-2">
@@ -346,7 +380,6 @@
         </div>
       </div>
 
-      <!-- Kolom Kanan: Daftar Nomor Soal & Tombol Selesai Ujian Hijau -->
       <div class="lg:col-span-4 bg-white rounded-3xl shadow-sm border border-slate-200 p-5 space-y-4">
         <div class="flex items-center justify-between border-b border-slate-100 pb-3">
           <h3 class="font-extrabold text-slate-800 text-sm flex items-center gap-2">
@@ -615,7 +648,7 @@
                   <th class="py-3 px-4">Nama Lengkap</th>
                   <th class="py-3 px-4">Kelas</th>
                   <th class="py-3 px-4">Ruang</th>
-                  <th class="py-3 px-4">Status &amp; Keterangan</th>
+                  <th class="py-3 px-4">Status &amp; Bukti Pelanggaran</th>
                   <th class="py-3 px-4 text-right">Aksi</th>
                 </tr>
               </thead>
@@ -638,7 +671,6 @@
             </button>
           </div>
 
-          <!-- Filter Dropdown Jenjang, Mapel, Kelas & Ruang Nilai -->
           <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 bg-slate-50 p-3.5 rounded-2xl border border-slate-200">
             <div>
               <label class="block text-[11px] font-bold text-slate-600 uppercase mb-1">1. Filter Jenjang</label>
@@ -1177,7 +1209,7 @@
     </div>
   </div>
 
-  <!-- MODAL 6: IMPORT MASSAL & UPLOAD CSV (4 JENIS SOAL) -->
+    <!-- MODAL 6: IMPORT MASSAL & UPLOAD CSV (4 JENIS SOAL) -->
   <div id="modal-bulk-import"
     class="hidden fixed inset-0 z-50 bg-slate-900/65 backdrop-blur-sm flex items-center justify-center p-4">
     <div class="bg-white rounded-3xl max-w-2xl w-full p-6 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
@@ -1384,6 +1416,16 @@
     </div>
   </div>
 
+  <!-- Pelindung Layar Hitam & Watermark Identitas Siswa -->
+  <div id="exam-privacy-curtain">
+    <div class="space-y-2">
+      <i class="fas fa-eye-slash text-4xl text-rose-500"></i>
+      <p class="font-extrabold text-lg">Layar Ujian Disembunyikan</p>
+      <p class="text-xs text-slate-400">Aktivitas di luar halaman ujian atau percobaan tangkapan layar terdeteksi.</p>
+    </div>
+  </div>
+  <div id="exam-watermark-overlay"></div>
+
   <!-- ===================================================================== -->
   <!-- JAVASCRIPT LOGIC                                                      -->
   <!-- ===================================================================== -->
@@ -1463,8 +1505,8 @@
       async getLevels() {
         ensureSupabaseReady();
         const [resSiswa, resSoal] = await Promise.all([
-          sbClient.from('siswa').select('tingkat'),
-          sbClient.from('paket_soal').select('tingkat')
+          sbClient.from('siswa').select('tingkat').range(0, 4999),
+          sbClient.from('paket_soal').select('tingkat').range(0, 999)
         ]);
         const set = new Set();
         (resSiswa.data || []).forEach(r => { if (r.tingkat) set.add(String(r.tingkat).trim()); });
@@ -1477,7 +1519,8 @@
         const { data, error } = await sbClient
           .from('siswa')
           .select('kelas')
-          .eq('tingkat', String(tingkat).trim());
+          .eq('tingkat', String(tingkat).trim())
+          .range(0, 4999);
         if (error) throw error;
         const set = new Set((data || []).map(r => String(r.kelas || '').trim()).filter(Boolean));
         return Array.from(set).sort();
@@ -1488,7 +1531,8 @@
         const { data, error } = await sbClient
           .from('paket_soal')
           .select('mata_pelajaran')
-          .eq('tingkat', String(tingkat).trim());
+          .eq('tingkat', String(tingkat).trim())
+          .range(0, 999);
         if (error) throw error;
         const set = new Set((data || []).map(r => String(r.mata_pelajaran || '').trim()).filter(Boolean));
         return Array.from(set).sort();
@@ -1662,14 +1706,30 @@
       async recordWarningAndCheckStatus(nisn, reasonDetail) {
         if (!nisn) return { success: false };
         ensureSupabaseReady();
+        const cleanNisn = String(nisn).trim();
         const nowStr = new Date().toLocaleTimeString('id-ID');
-        const note = (reasonDetail ? String(reasonDetail).trim() : 'Pelanggaran keamanan ujian') + ' (Pukul ' + nowStr + ')';
+
+        const { data: prevData } = await sbClient
+          .from('siswa')
+          .select('keterangan_pelanggaran')
+          .eq('no_peserta', cleanNisn)
+          .limit(1);
+
+        const prevNote = (prevData && prevData[0] && prevData[0].keterangan_pelanggaran)
+          ? String(prevData[0].keterangan_pelanggaran).trim()
+          : '';
+
+        const countPrev = prevNote ? prevNote.split(' | ').length : 0;
+        const newEntry = `[#${countPrev + 1} Pukul ${nowStr}] ${reasonDetail ? String(reasonDetail).trim() : 'Pelanggaran keamanan'}`;
+        const combinedNote = prevNote ? `${prevNote} | ${newEntry}` : newEntry;
+
         const { error } = await sbClient
           .from('siswa')
-          .update({ status: 'Tidak Aktif', keterangan_pelanggaran: note })
-          .eq('no_peserta', String(nisn).trim());
+          .update({ status: 'Tidak Aktif', keterangan_pelanggaran: combinedNote })
+          .eq('no_peserta', cleanNisn);
+
         if (error) return { success: false };
-        return { success: true, status: 'Tidak Aktif', keterangan: note };
+        return { success: true, status: 'Tidak Aktif', keterangan: combinedNote };
       },
 
       async submitTkaExam(nisn, packageCode, studentAnswers) {
@@ -1796,8 +1856,8 @@
       async getSoalAdmin(filterMata) {
         ensureSupabaseReady();
         const [resPkg, resItems] = await Promise.all([
-          sbClient.from('paket_soal').select('*').order('id', { ascending: true }),
-          sbClient.from('butir_soal').select('kode_soal')
+          sbClient.from('paket_soal').select('*').order('id', { ascending: true }).range(0, 999),
+          sbClient.from('butir_soal').select('kode_soal').range(0, 9999)
         ]);
         if (resPkg.error) throw resPkg.error;
 
@@ -1877,7 +1937,8 @@
           .from('butir_soal')
           .select('*')
           .eq('kode_soal', cleanCode)
-          .order('id', { ascending: true });
+          .order('id', { ascending: true })
+          .range(0, 999);
 
         if (error) throw error;
 
@@ -2003,7 +2064,7 @@
 
       async getStudentsAdmin() {
         ensureSupabaseReady();
-        const { data, error } = await sbClient.from('siswa').select('*').order('id', { ascending: true });
+        const { data, error } = await sbClient.from('siswa').select('*').order('id', { ascending: true }).range(0, 4999);
         if (error) throw error;
         return (data || []).map(r => ({
           actualRow: r.id,
@@ -2045,7 +2106,6 @@
           status: d.status || 'Aktif',
           ruang: String(d.ruang || '-').trim()
         };
-        if (d.status === 'Aktif') updateData.keterangan_pelanggaran = '';
         const { error } = await sbClient.from('siswa').update(updateData).eq('id', Number(actualRow));
         if (error) throw error;
         return { success: true };
@@ -2060,16 +2120,14 @@
 
       async toggleStudentStatusAdmin(actualRow, newStatus) {
         ensureSupabaseReady();
-        const updateData = { status: newStatus };
-        if (newStatus === 'Aktif') updateData.keterangan_pelanggaran = '';
-        const { error } = await sbClient.from('siswa').update(updateData).eq('id', Number(actualRow));
+        const { error } = await sbClient.from('siswa').update({ status: newStatus }).eq('id', Number(actualRow));
         if (error) throw error;
         return { success: true };
       },
 
       async getTeachersAdmin() {
         ensureSupabaseReady();
-        const { data, error } = await sbClient.from('guru').select('*').order('id', { ascending: true });
+        const { data, error } = await sbClient.from('guru').select('*').order('id', { ascending: true }).range(0, 999);
         if (error) throw error;
         return (data || []).map(r => ({
           actualRow: r.id,
@@ -2116,7 +2174,7 @@
 
       async getNilaiAdmin() {
         ensureSupabaseReady();
-        const { data, error } = await sbClient.from('nilai').select('*').order('id', { ascending: false });
+        const { data, error } = await sbClient.from('nilai').select('*').order('id', { ascending: false }).range(0, 9999);
         if (error) throw error;
         return (data || []).map(r => ({
           actualRow: r.id,
@@ -2134,7 +2192,6 @@
       async getNilaiWithItemAnalysis(filters = {}) {
         ensureSupabaseReady();
 
-        // Gunakan range(0, 9999) agar tidak terpotong batas default 1000 baris Supabase
         let query = sbClient.from('nilai').select('*').order('id', { ascending: true }).range(0, 9999);
         if (filters.mapel) query = query.eq('mata_pelajaran', filters.mapel);
         if (filters.kelas) query = query.eq('kelas', filters.kelas);
@@ -2152,7 +2209,6 @@
         const allSiswa = resSiswa.data || [];
         const allPkg = resPkg.data || [];
 
-        // Peta tingkat berdasarkan kelas siswa & paket soal
         const kelasToTingkat = {};
         allSiswa.forEach(s => {
           if (s.kelas && s.tingkat) kelasToTingkat[String(s.kelas).trim()] = String(s.tingkat).trim();
@@ -2223,7 +2279,6 @@
           });
         }
 
-        // Jika memilih Mapel spesifik (atau Kelas/Jenjang), sertakan siswa yang BELUM SELESAI / TERBLOKIR agar Proktor tahu
         if (filters.mapel) {
           const existingNisnSet = new Set(records.map(rec => String(rec.nisn).trim()));
           allSiswa.forEach(s => {
@@ -2269,7 +2324,7 @@
         if (target && target.no_peserta) {
           await sbClient
             .from('siswa')
-            .update({ status: 'Aktif', keterangan_pelanggaran: '' })
+            .update({ status: 'Aktif' })
             .eq('no_peserta', target.no_peserta);
         }
         return { success: true };
@@ -2579,6 +2634,7 @@
           APP_STATE.exam.initialScreenWidth = window.innerWidth;
 
           switchMainView('view-student-exam');
+          activateExamWatermarkAndShield();
           updateFullscreenBannerState();
           startExamTimer();
           renderExamQuestion();
@@ -2653,6 +2709,7 @@
         APP_STATE.exam.durationSeconds = snap.durationSeconds || 1800;
 
         switchMainView('view-student-exam');
+        activateExamWatermarkAndShield();
         startExamTimer();
         renderExamQuestion();
         renderExamNumberGrid();
@@ -2664,8 +2721,79 @@
     }
 
     /* =======================================================================
-     * 4. KEAMANAN UJIAN (FULLSCREEN, WAKE LOCK, ANTI TAB/SPLIT-SCREEN)
+     * 4. KEAMANAN UJIAN ZERO-TOLERANCE + DETEKSI TERTIDUR, SCREENSHOT, TAB LAIN
      * ======================================================================= */
+    let EXAM_LAST_TOUCH_TS = Date.now();
+    let EXAM_DOM_OBSERVER = null;
+    const IS_IPAD_OR_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
+    function getDeviceLabelShort() {
+      const ua = navigator.userAgent || '';
+      if (/iPad/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) return 'iPad';
+      if (/iPhone/.test(ua)) return 'iPhone';
+      if (/Android/.test(ua)) return 'Android';
+      if (/Windows/.test(ua)) return 'Windows PC';
+      if (/Mac/.test(ua)) return 'MacBook';
+      return 'Perangkat Lain';
+    }
+
+    function activateExamWatermarkAndShield() {
+      const wm = document.getElementById('exam-watermark-overlay');
+      if (wm && APP_STATE.student) {
+        const stamp = `${APP_STATE.student.nama} • ${APP_STATE.student.nisn} • ${APP_STATE.student.kelas}`;
+        wm.innerHTML = Array.from({ length: 24 }, () => `<span>${stamp}</span>`).join('');
+        wm.style.display = 'flex';
+      }
+      startExtensionInjectionGuard();
+    }
+
+    function hideExamWatermarkAndCurtain() {
+      const wm = document.getElementById('exam-watermark-overlay');
+      const curtain = document.getElementById('exam-privacy-curtain');
+      if (wm) wm.style.display = 'none';
+      if (curtain) curtain.style.display = 'none';
+      if (EXAM_DOM_OBSERVER) {
+        EXAM_DOM_OBSERVER.disconnect();
+        EXAM_DOM_OBSERVER = null;
+      }
+    }
+
+    function setPrivacyCurtain(show) {
+      const curtain = document.getElementById('exam-privacy-curtain');
+      if (!curtain) return;
+      curtain.style.display = (show && APP_STATE.exam.active) ? 'flex' : 'none';
+    }
+
+    function startExtensionInjectionGuard() {
+      if (EXAM_DOM_OBSERVER) EXAM_DOM_OBSERVER.disconnect();
+      EXAM_DOM_OBSERVER = new MutationObserver((mutations) => {
+        if (!APP_STATE.exam.active || APP_STATE.exam.submitting) return;
+        for (const m of mutations) {
+          for (const node of m.addedNodes) {
+            if (node.nodeType !== 1) continue;
+            const idCls = ((node.id || '') + ' ' + (typeof node.className === 'string' ? node.className : '')).toLowerCase();
+            const isForeignExtension =
+              node.tagName === 'IFRAME' ||
+              idCls.includes('monica') ||
+              idCls.includes('sider') ||
+              idCls.includes('merlin') ||
+              idCls.includes('chatgpt') ||
+              idCls.includes('grammarly') ||
+              idCls.includes('copilot') ||
+              idCls.includes('ext-') ||
+              (node.parentElement === document.body && !['HEADER', 'MAIN', 'SECTION', 'DIV', 'VIDEO', 'SCRIPT'].includes(node.tagName));
+
+            if (isForeignExtension) {
+              triggerCheatViolation(`EKSTENSI AI / SKRIP ASING TERDETEKSI (${node.tagName}${node.id ? '#' + node.id : ''})`);
+              return;
+            }
+          }
+        }
+      });
+      EXAM_DOM_OBSERVER.observe(document.documentElement, { childList: true, subtree: true });
+    }
+
     function isFullscreenActive() {
       return !!(document.fullscreenElement || document.webkitFullscreenElement || document.msFullscreenElement);
     }
@@ -2760,7 +2888,7 @@
         if (!document.hidden) {
           acquireScreenWakeLock();
         }
-      }, 10000);
+      }, 8000);
     }
 
     function stopWakeLockKeepAliveLoop() {
@@ -2783,40 +2911,109 @@
     }
 
     function setupAntiCheatListeners() {
-      ['touchstart', 'click', 'keydown'].forEach(evt => {
+      ['touchstart', 'click', 'keydown', 'scroll'].forEach(evt => {
         document.addEventListener(evt, () => {
+          EXAM_LAST_TOUCH_TS = Date.now();
           if (APP_STATE.exam.active && !document.hidden) {
             acquireScreenWakeLock();
           }
         }, { passive: true });
       });
 
+      document.addEventListener('contextmenu', (e) => {
+        if (APP_STATE.exam.active) {
+          e.preventDefault();
+          triggerCheatViolation('KLIK KANAN / BUKA MENU');
+        }
+      });
+
+      document.addEventListener('copy', (e) => {
+        if (APP_STATE.exam.active) {
+          e.preventDefault();
+          triggerCheatViolation('COBA COPY SOAL');
+        }
+      });
+
+      document.addEventListener('keydown', (e) => {
+        if (!APP_STATE.exam.active) return;
+        const key = String(e.key || '').toUpperCase();
+
+        if (e.key === 'PrintScreen' || (e.metaKey && e.shiftKey && ['3', '4', '5', 'S'].includes(key)) || (e.ctrlKey && e.shiftKey && key === 'S')) {
+          e.preventDefault();
+          setPrivacyCurtain(true);
+          triggerCheatViolation('COBA SCREENSHOT LAYAR');
+          return false;
+        }
+
+        const isInspect =
+          e.key === 'F12' ||
+          (e.ctrlKey && e.shiftKey && ['I', 'J', 'C', 'K'].includes(key)) ||
+          (e.metaKey && e.altKey && ['I', 'J', 'C'].includes(key)) ||
+          (e.ctrlKey && ['U', 'S', 'P'].includes(key));
+
+        if (isInspect) {
+          e.preventDefault();
+          e.stopPropagation();
+          triggerCheatViolation('COBA BUKA INSPECT / DEVTOOLS');
+          return false;
+        }
+
+        if ((e.ctrlKey || e.metaKey) && ['C', 'A', 'X'].includes(key)) {
+          e.preventDefault();
+          triggerCheatViolation(`COBA COPY SOAL (Ctrl+${key})`);
+          return false;
+        }
+      });
+
+      document.addEventListener('keyup', (e) => {
+        if (APP_STATE.exam.active && e.key === 'PrintScreen') {
+          setPrivacyCurtain(true);
+          triggerCheatViolation('COBA SCREENSHOT LAYAR');
+        }
+      });
+
       ['fullscreenchange', 'webkitfullscreenchange', 'msfullscreenchange'].forEach(evt => {
         document.addEventListener(evt, () => {
           updateFullscreenBannerState();
+          if (APP_STATE.exam.active && !APP_STATE.exam.submitting && !isFullscreenActive() && !IS_IPAD_OR_IOS) {
+            triggerCheatViolation('KELUAR DARI LAYAR PENUH');
+          }
         });
       });
 
       document.addEventListener('visibilitychange', () => {
         if (!document.hidden && APP_STATE.exam.active) {
+          setPrivacyCurtain(false);
           requestFullScreenAndWakeLock();
+          return;
         }
         if (APP_STATE.exam.active && !APP_STATE.exam.submitting && document.hidden) {
-          triggerCheatViolation('Membuka tab baru atau berpindah ke aplikasi lain saat ujian berlangsung.');
+          setPrivacyCurtain(true);
+          const idleSec = Math.round((Date.now() - EXAM_LAST_TOUCH_TS) / 1000);
+          const kategori = idleSec >= 90
+            ? `TERTIDUR / LAYAR MATI SENDIRI (Diam ${idleSec} dtk)`
+            : `NYONTEK TAB LAIN / BUKA APLIKASI`;
+          triggerCheatViolation(kategori);
         }
       });
 
       window.addEventListener('blur', () => {
-        if (APP_STATE.exam.active && !APP_STATE.exam.submitting) {
-          triggerCheatViolation('Membuka menu browser (titik 3) atau jendela di luar layar ujian.');
-        }
+        if (!APP_STATE.exam.active || APP_STATE.exam.submitting) return;
+        setPrivacyCurtain(true);
+        const idleSec = Math.round((Date.now() - EXAM_LAST_TOUCH_TS) / 1000);
+        const kategori = idleSec >= 90
+          ? `TERTIDUR / LAYAR MATI SENDIRI (Diam ${idleSec} dtk)`
+          : `BUKA NOTIFIKASI / APLIKASI MELAYANG`;
+        triggerCheatViolation(kategori);
       });
 
       window.addEventListener('resize', () => {
         if (!APP_STATE.exam.active || APP_STATE.exam.submitting) return;
-        const widthRatio = window.innerWidth / (window.screen.availWidth || window.innerWidth);
-        if (widthRatio < 0.72) {
-          triggerCheatViolation('Membagi layar perangkat menjadi dua (Split Screen) saat ujian.');
+        const screenW = window.screen.availWidth || window.innerWidth;
+        const widthRatio = window.innerWidth / screenW;
+        const minAllowedRatio = IS_IPAD_OR_IOS ? 0.62 : 0.72;
+        if (widthRatio < minAllowedRatio) {
+          triggerCheatViolation(`SPLIT SCREEN / LAYAR DIBAGI (${Math.round(widthRatio * 100)}%)`);
         }
       });
 
@@ -2827,18 +3024,40 @@
 
     function triggerCheatViolation(reason) {
       if (!APP_STATE.exam.active || APP_STATE.exam.submitting) return;
-      APP_STATE.exam.active = false;
-      clearInterval(APP_STATE.exam.timerInterval);
-      stopWakeLockKeepAliveLoop();
-      clearLocalExamSession();
+
+      const currentNo = (APP_STATE.exam.currentIndex || 0) + 1;
+      const qs = APP_STATE.exam.questions || [];
+      const totalNo = qs.length;
+      let answeredCount = 0;
+      qs.forEach(q => { if (isQuestionAnswered(q)) answeredCount++; });
 
       const nisn = APP_STATE.student ? APP_STATE.student.nisn : '';
       const nama = APP_STATE.student ? APP_STATE.student.nama : 'Peserta';
       const mapel = APP_STATE.student ? APP_STATE.student.mataPelajaran : '-';
+      const kodeSoal = APP_STATE.exam.kodeSoal;
+      const device = getDeviceLabelShort();
       const waktuKejadian = new Date().toLocaleTimeString('id-ID');
 
+      if (nisn && kodeSoal) {
+        google.script.run.saveExamProgress(nisn, kodeSoal, {
+          questionOrder: qs.map(q => q.id),
+          currentIndex: APP_STATE.exam.currentIndex,
+          answers: APP_STATE.exam.answers,
+          ragu: APP_STATE.exam.ragu,
+          durationSeconds: APP_STATE.exam.durationSeconds
+        });
+      }
+
+      APP_STATE.exam.active = false;
+      clearInterval(APP_STATE.exam.timerInterval);
+      stopWakeLockKeepAliveLoop();
+      hideExamWatermarkAndCurtain();
+      clearLocalExamSession();
+
+      const fullAuditReason = `SOAL NO. ${currentNo} (${answeredCount}/${totalNo} terjawab) • ${reason} [${device} • Mapel: ${mapel}]`;
+
       if (nisn) {
-        google.script.run.recordWarningAndCheckStatus(nisn, `${reason} [Mapel: ${mapel}]`);
+        google.script.run.recordWarningAndCheckStatus(nisn, fullAuditReason);
       }
 
       try {
@@ -2851,10 +3070,12 @@
       showSystemNotice(
         `<div class="text-left bg-rose-50 border border-rose-200 rounded-2xl p-3.5 space-y-1.5 text-xs text-rose-950">
           <p><strong>Peserta:</strong> ${nama} (${nisn})</p>
-          <p><strong>Mata Pelajaran:</strong> ${mapel}</p>
-          <p><strong>Jenis Pelanggaran:</strong> ${reason}</p>
+          <p><strong>Mata Pelajaran:</strong> ${mapel} (${device})</p>
+          <p><strong>Posisi Kejadian:</strong> <span class="px-1.5 py-0.5 bg-rose-200 text-rose-950 font-extrabold rounded">SOAL NO. ${currentNo}</span> (${answeredCount} dari ${totalNo} soal terjawab)</p>
+          <p><strong>Bukti Pelanggaran:</strong> ${reason}</p>
           <p><strong>Waktu Terdeteksi:</strong> Pukul ${waktuKejadian}</p>
-          <p class="pt-1 text-rose-700 font-semibold">Status akun ujian Anda otomatis dikunci (Tidak Aktif). Silakan lapor ke Proktor / Pengawas ruang untuk membuka blokir.</p>
+          <p class="pt-1 text-emerald-800 font-semibold"><i class="fas fa-shield-check mr-1"></i> Seluruh jawaban Anda hingga titik ini telah diamankan ke server.</p>
+          <p class="text-rose-700 font-semibold">Akun otomatis dikunci dan laporan posisi soal terkirim ke Proktor. Silakan lapor ke pengawas ruang.</p>
         </div>`,
         'Pelanggaran Keamanan Terdeteksi!',
         true
@@ -3251,6 +3472,7 @@
           APP_STATE.exam.submitting = false;
           clearInterval(APP_STATE.exam.timerInterval);
           stopWakeLockKeepAliveLoop();
+          hideExamWatermarkAndCurtain();
           clearLocalExamSession();
 
           if (btnConfirm) {
@@ -3292,6 +3514,7 @@
       APP_STATE.exam.questions = [];
       APP_STATE.exam.answers = {};
       APP_STATE.exam.ragu = {};
+      hideExamWatermarkAndCurtain();
       clearLocalExamSession();
       document.getElementById('form-student-login').reset();
       document.getElementById('input-exam-token').value = '';
@@ -4217,7 +4440,7 @@
       tbody.innerHTML = list.map(s => {
         const isAktif = s.status === 'Aktif';
         const nextStatus = isAktif ? 'Tidak Aktif' : 'Aktif';
-        const ketPelanggaran = !isAktif && s.keteranganPelanggaran
+        const ketPelanggaran = s.keteranganPelanggaran
           ? `<div class="mt-1 text-[11px] text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-2 py-1 max-w-xs">${s.keteranganPelanggaran}</div>`
           : '';
         return `
@@ -4536,7 +4759,6 @@
 
           const maxQ = Math.max(1, Number(res.maxQuestions) || 1);
 
-          // SHEET 1: REKAP NILAI
           const sheet1Header = ['No', 'No Peserta / NISN', 'Nama Siswa', 'Jenjang', 'Kelas', 'Ruang', 'Mata Pelajaran', 'Kode Soal', 'Skor Akhir', 'Status / Waktu Selesai'];
           const sheet1Rows = [
             `<Row ss:Height="24">${sheet1Header.map(h => buildCell(h, 'String', 'Header')).join('')}</Row>`,
@@ -4554,7 +4776,6 @@
             ].join('')}</Row>`)
           ].join('');
 
-          // SHEET 2: ANALISIS BUTIR SOAL
           const soalCols = Array.from({ length: maxQ }, (_, i) => `No. ${i + 1}`);
           const sheet2Header = ['No', 'No Peserta', 'Nama Siswa', 'Kelas', 'Mata Pelajaran', 'Kode Soal', ...soalCols, 'Total Benar', 'Jumlah Soal', 'Skor Akhir (Rumus)'];
 
