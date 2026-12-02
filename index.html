@@ -284,7 +284,7 @@
           <ul class="list-disc pl-5 space-y-0.5 text-amber-800">
             <li>Gunakan aplikasi <strong>Exambro</strong> dan pastikan mode <strong>Jangan Ganggu</strong> aktif.</li>
             <li>Dilarang membuka tab lain, notifikasi, screenshot, zoom layar, atau membagi layar (<em>Split Screen</em>).</li>
-            <li>Pelanggaran keamanan otomatis mengunci akun peserta dan mencatat riwayat ke pengawas.</li>
+            <li>Pelanggaran keamanan otomatis mengunci akun peserta dan memberikan <strong>Nilai 0</strong> sesuai tata tertib.</li>
           </ul>
         </div>
 
@@ -2118,7 +2118,7 @@
         ensureSupabaseReady();
         const [resSiswa, resSesi, resNilai, resPkg] = await Promise.all([
           sbClient.from('siswa').select('*').order('id', { ascending: true }).range(0, 4999),
-          sbClient.from('sesi_ujian').select('no_peserta, kode_soal, updated_at').range(0, 4999),
+          sbClient.from('sesi_ujian').select('no_peserta, kode_soal, current_index, jawaban_json, urutan_soal_json, updated_at').range(0, 4999),
           sbClient.from('nilai').select('id, no_peserta, mata_pelajaran, waktu_selesai').order('id', { ascending: true }).range(0, 9999),
           sbClient.from('paket_soal').select('kode_soal, mata_pelajaran').range(0, 999)
         ]);
@@ -2130,11 +2130,29 @@
         });
 
         const sesiMap = {};
+        const nowMs = Date.now();
         (resSesi.data || []).forEach(s => {
           const k = String(s.kode_soal).trim();
+          const ansObj = s.jawaban_json || {};
+          const answered = Object.keys(ansObj).filter(key => {
+            const v = ansObj[key];
+            if (v === null || v === undefined || v === '') return false;
+            if (Array.isArray(v)) return v.length > 0;
+            if (typeof v === 'object') return Object.keys(v).length > 0;
+            return true;
+          }).length;
+          const total = Array.isArray(s.urutan_soal_json) ? s.urutan_soal_json.length : 0;
+          const currentNo = (Number(s.current_index) || 0) + 1;
+          const updatedMs = s.updated_at ? new Date(s.updated_at).getTime() : nowMs;
+          const isStale = (nowMs - updatedMs) > (3 * 60 * 60 * 1000);
+
           sesiMap[String(s.no_peserta).trim()] = {
             kodeSoal: k,
             mapel: kodeToMapel[k] || k,
+            currentNo,
+            answered,
+            total,
+            isStale,
             updatedAt: s.updated_at
           };
         });
@@ -2216,19 +2234,17 @@
       async toggleStudentStatusAdmin(actualRow, newStatus, staffInfo = null) {
         ensureSupabaseReady();
         const rowId = Number(actualRow);
+        const { data: prevData } = await sbClient
+          .from('siswa')
+          .select('no_peserta, keterangan_pelanggaran')
+          .eq('id', rowId)
+          .limit(1);
+
+        const stRow = (prevData && prevData[0]) || {};
+        const prevNote = String(stRow.keterangan_pelanggaran || '').trim();
         const updatePayload = { status: newStatus };
 
         if (newStatus === 'Aktif') {
-          const { data: prevData } = await sbClient
-            .from('siswa')
-            .select('keterangan_pelanggaran')
-            .eq('id', rowId)
-            .limit(1);
-
-          const prevNote = (prevData && prevData[0] && prevData[0].keterangan_pelanggaran)
-            ? String(prevData[0].keterangan_pelanggaran).trim()
-            : '';
-
           const prevEntries = prevNote ? prevNote.split(' | ') : [];
           const prevActCount = prevEntries.filter(e => e.startsWith('[AKTIFKAN KE-')).length;
           const nowStr = new Date().toLocaleTimeString('id-ID');
@@ -2238,6 +2254,25 @@
 
           const actEntry = `[AKTIFKAN KE-${prevActCount + 1} • Pukul ${nowStr}] Oleh: ${staffLabel}`;
           updatePayload.keterangan_pelanggaran = prevNote ? `${prevNote} | ${actEntry}` : actEntry;
+        } else if (newStatus === 'Tidak Aktif' && stRow.no_peserta) {
+          const cleanNisn = String(stRow.no_peserta).trim();
+          const { data: sesiList } = await sbClient
+            .from('sesi_ujian')
+            .select('*')
+            .eq('no_peserta', cleanNisn)
+            .limit(1);
+
+          if (sesiList && sesiList.length > 0) {
+            const s = sesiList[0];
+            await SUPABASE_HANDLERS.forceSubmitOrDisqualifySession(
+              cleanNisn,
+              s.kode_soal,
+              true,
+              'Dinonaktifkan paksa oleh Pengawas / Proktor',
+              staffInfo
+            );
+            return { success: true, autoZeroed: true };
+          }
         }
 
         const { error } = await sbClient.from('siswa').update(updatePayload).eq('id', rowId);
@@ -2264,8 +2299,25 @@
           const timestamp = formatWibTimestamp();
           const alasanBersih = String(manualReason || 'Pelanggaran tata tertib / menyontek').trim();
           const staffLabel = staffInfo ? ` oleh ${staffInfo.name}` : '';
+
+          let posisiInfo = '';
+          let lastAnswersObj = {};
+          if (sesi) {
+            lastAnswersObj = sesi.jawaban_json || {};
+            const totalQ = Array.isArray(sesi.urutan_soal_json) ? sesi.urutan_soal_json.length : 0;
+            const answeredQ = Object.keys(lastAnswersObj).filter(k => {
+              const v = lastAnswersObj[k];
+              if (v === null || v === undefined || v === '') return false;
+              if (Array.isArray(v)) return v.length > 0;
+              if (typeof v === 'object') return Object.keys(v).length > 0;
+              return true;
+            }).length;
+            const lastNo = (Number(sesi.current_index) || 0) + 1;
+            posisiInfo = totalQ > 0 ? ` • Terhenti di Soal No. ${lastNo} (${answeredQ}/${totalQ} terjawab)` : '';
+          }
+
           const prevNote = String(st.keterangan_pelanggaran || '').trim();
-          const newEntry = `[DISKUALIFIKASI NILAI 0 • ${timestamp}] ${alasanBersih}${staffLabel} [Mapel: ${pkg.mata_pelajaran}]`;
+          const newEntry = `[DISKUALIFIKASI NILAI 0 • ${timestamp}] ${alasanBersih}${posisiInfo}${staffLabel} [Mapel: ${pkg.mata_pelajaran}]`;
           const combinedNote = prevNote ? `${prevNote} | ${newEntry}` : newEntry;
 
           await sbClient.from('siswa').update({
@@ -2273,17 +2325,26 @@
             keterangan_pelanggaran: combinedNote
           }).eq('no_peserta', cleanNisn);
 
-          await sbClient.from('nilai').insert({
-            no_peserta: cleanNisn,
-            nama_siswa: st.nama_lengkap,
-            kelas: st.kelas,
-            ruang: st.ruang || '-',
-            mata_pelajaran: pkg.mata_pelajaran,
-            kode_soal: cleanKode,
-            skor: 0,
-            waktu_selesai: `DISKUALIFIKASI (${alasanBersih})`,
-            detail_jawaban_json: {}
-          });
+          const { data: existingNilai } = await sbClient
+            .from('nilai')
+            .select('id')
+            .eq('no_peserta', cleanNisn)
+            .eq('mata_pelajaran', pkg.mata_pelajaran)
+            .limit(1);
+
+          if (!existingNilai || !existingNilai.length) {
+            await sbClient.from('nilai').insert({
+              no_peserta: cleanNisn,
+              nama_siswa: st.nama_lengkap,
+              kelas: st.kelas,
+              ruang: st.ruang || '-',
+              mata_pelajaran: pkg.mata_pelajaran,
+              kode_soal: cleanKode,
+              skor: 0,
+              waktu_selesai: `DISKUALIFIKASI (${alasanBersih}${posisiInfo})`,
+              detail_jawaban_json: lastAnswersObj
+            });
+          }
 
           await sbClient.from('sesi_ujian').delete().eq('no_peserta', cleanNisn).eq('kode_soal', cleanKode);
           return { success: true, mode: 'disqualified' };
@@ -2291,6 +2352,14 @@
 
         const savedAnswers = sesi ? (sesi.jawaban_json || {}) : {};
         return await SUPABASE_HANDLERS.submitTkaExam(cleanNisn, cleanKode, savedAnswers);
+      },
+
+      async clearStaleExamSessions() {
+        ensureSupabaseReady();
+        const cutoffIso = new Date(Date.now() - (3 * 60 * 60 * 1000)).toISOString();
+        const { error } = await sbClient.from('sesi_ujian').delete().lt('updated_at', cutoffIso);
+        if (error) throw error;
+        return { success: true };
       },
 
       async getTeachersAdmin() {
@@ -2889,7 +2958,7 @@
     }
 
     /* =======================================================================
-     * 4. KEAMANAN UJIAN TOTAL (TANPA DETEKSI IDLE 2 MENIT — KOMPATIBEL EXAMBRO)
+     * 4. KEAMANAN UJIAN TOTAL (OTOMATIS NILAI 0 SAAT MELANGGAR)
      * ======================================================================= */
     let EXAM_DOM_OBSERVER = null;
     const IS_IPAD_OR_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
@@ -3088,7 +3157,6 @@
         await requestFullScreenAndWakeLock();
       };
 
-      // Pertahankan layar tetap menyala saat siswa berinteraksi
       ['touchstart', 'mousemove', 'click', 'keydown', 'scroll'].forEach(evt => {
         document.addEventListener(evt, () => {
           if (APP_STATE.exam.active && !document.hidden) {
@@ -3097,7 +3165,6 @@
         }, { passive: true });
       });
 
-      // 1. Blokir Klik Kanan, Copy, Cut, dan Seret Teks (Drag)
       document.addEventListener('contextmenu', (e) => {
         if (APP_STATE.exam.active) {
           e.preventDefault();
@@ -3121,7 +3188,6 @@
         }
       });
 
-      // 2. Blokir Inspect Element, DevTools, Copy/Cut/Paste/Select All, Find, Print & Zoom Keyboard
       document.addEventListener('keydown', (e) => {
         if (!APP_STATE.exam.active) return;
         const key = String(e.key || '').toUpperCase();
@@ -3178,7 +3244,6 @@
         }
       });
 
-      // Blokir Zoom dengan Ctrl + Scroll Mouse
       document.addEventListener('wheel', (e) => {
         if (APP_STATE.exam.active && e.ctrlKey) {
           e.preventDefault();
@@ -3186,7 +3251,6 @@
         }
       }, { passive: false });
 
-      // 3. Hard-Lock Fullscreen (Menutup soal total jika keluar fullscreen & mengunci jika > 1x / > 5 detik)
       ['fullscreenchange', 'webkitfullscreenchange', 'msfullscreenchange'].forEach(evt => {
         document.addEventListener(evt, () => {
           updateFullscreenBannerState();
@@ -3230,7 +3294,6 @@
         });
       });
 
-      // 4. Deteksi Pindah Tab / Home / Spotlight / Mati Layar
       document.addEventListener('visibilitychange', () => {
         if (!document.hidden && APP_STATE.exam.active) {
           setPrivacyCurtain(false);
@@ -3243,7 +3306,6 @@
         }
       });
 
-      // 5. Deteksi Kehilangan Fokus (Toleransi 1.5 dtk khusus iPad jika hanya tersenggol address bar)
       window.addEventListener('blur', () => {
         if (!APP_STATE.exam.active || APP_STATE.exam.submitting) return;
         setPrivacyCurtain(true);
@@ -3258,7 +3320,6 @@
         }, graceMs);
       });
 
-      // 6. Deteksi Split Screen & Pinch-Zoom via VisualViewport
       const checkViewportTampering = () => {
         if (!APP_STATE.exam.active || APP_STATE.exam.submitting) return;
         if (window.visualViewport && window.visualViewport.scale && Math.abs(window.visualViewport.scale - 1) > 0.08) {
@@ -3278,7 +3339,6 @@
         window.visualViewport.addEventListener('resize', checkViewportTampering);
       }
 
-      // 7. Deteksi Gestur Screenshot 3 Jari di HP Android
       document.addEventListener('touchstart', (e) => {
         if (!APP_STATE.exam.active || APP_STATE.exam.submitting) return;
         if (e.touches && e.touches.length >= 3) {
@@ -3318,14 +3378,25 @@
       const device = getDeviceLabelShort();
       const waktuKejadian = new Date().toLocaleTimeString('id-ID');
 
+      const fullAuditReason = `${reason} [${device}]`;
+
       if (nisn && kodeSoal) {
-        google.script.run.saveExamProgress(nisn, kodeSoal, {
-          questionOrder: qs.map(q => q.id),
-          currentIndex: APP_STATE.exam.currentIndex,
-          answers: APP_STATE.exam.answers,
-          ragu: APP_STATE.exam.ragu,
-          durationSeconds: APP_STATE.exam.durationSeconds
-        });
+        google.script.run
+          .withSuccessHandler(() => {
+            google.script.run.forceSubmitOrDisqualifySession(nisn, kodeSoal, true, fullAuditReason, null);
+          })
+          .withFailureHandler(() => {
+            google.script.run.forceSubmitOrDisqualifySession(nisn, kodeSoal, true, fullAuditReason, null);
+          })
+          .saveExamProgress(nisn, kodeSoal, {
+            questionOrder: qs.map(q => q.id),
+            currentIndex: APP_STATE.exam.currentIndex,
+            answers: APP_STATE.exam.answers,
+            ragu: APP_STATE.exam.ragu,
+            durationSeconds: APP_STATE.exam.durationSeconds
+          });
+      } else if (nisn) {
+        google.script.run.recordWarningAndCheckStatus(nisn, fullAuditReason);
       }
 
       APP_STATE.exam.active = false;
@@ -3333,12 +3404,6 @@
       stopWakeLockKeepAliveLoop();
       hideExamWatermarkAndCurtain();
       clearLocalExamSession();
-
-      const fullAuditReason = `SOAL NO. ${currentNo} (${answeredCount}/${totalNo} terjawab) • ${reason} [${device} • Mapel: ${mapel}]`;
-
-      if (nisn) {
-        google.script.run.recordWarningAndCheckStatus(nisn, fullAuditReason);
-      }
 
       try {
         if (isFullscreenActive() && document.exitFullscreen) {
@@ -3354,8 +3419,7 @@
           <p><strong>Posisi Kejadian:</strong> <span class="px-1.5 py-0.5 bg-rose-200 text-rose-950 font-extrabold rounded">SOAL NO. ${currentNo}</span> (${answeredCount} dari ${totalNo} soal terjawab)</p>
           <p><strong>Bukti Pelanggaran:</strong> ${reason}</p>
           <p><strong>Waktu Terdeteksi:</strong> Pukul ${waktuKejadian}</p>
-          <p class="pt-1 text-emerald-800 font-semibold"><i class="fas fa-shield-check mr-1"></i> Seluruh jawaban Anda hingga titik ini telah diamankan ke server.</p>
-          <p class="text-rose-700 font-semibold">Akun otomatis dikunci dan laporan posisi soal terkirim ke Proktor. Silakan lapor ke pengawas ruang.</p>
+          <p class="pt-1 text-rose-800 font-bold"><i class="fas fa-ban mr-1"></i> Sesi ujian dihentikan, akun dikunci, dan Nilai 0 otomatis tercatat sesuai tata tertib sekolah.</p>
         </div>`,
         'Pelanggaran Keamanan Terdeteksi!',
         true
@@ -4721,17 +4785,23 @@
         const isAktif = s.status === 'Aktif';
         const nextStatus = isAktif ? 'Tidak Aktif' : 'Aktif';
 
-        // Kolom Status Pengumpulan Terakhir (Tanpa bar progres & tanpa angka nilai)
         let statusUjianHtml = '<span class="text-[11px] text-slate-400 font-medium">Belum Mulai</span>';
         if (s.sesiAktif) {
+          const posisiText = s.sesiAktif.total > 0
+            ? `Posisi Soal No. ${s.sesiAktif.currentNo} • ${s.sesiAktif.answered}/${s.sesiAktif.total} terisi`
+            : '';
+          const staleBadge = s.sesiAktif.isStale
+            ? '<span class="ml-1 px-1.5 py-0.5 bg-rose-100 text-rose-700 rounded text-[9px] font-extrabold">Sesi Lama</span>'
+            : '';
           statusUjianHtml = `
             <div class="space-y-1">
               <span class="inline-flex items-center gap-1 px-2.5 py-1 bg-amber-50 text-amber-800 border border-amber-200 rounded-lg text-[11px] font-bold">
-                <i class="fas fa-pen"></i> Sedang Ujian (${s.sesiAktif.mapel})
+                <i class="fas fa-pen"></i> Sedang Ujian (${s.sesiAktif.mapel}) ${staleBadge}
               </span>
+              ${posisiText ? `<p class="text-[10px] font-semibold text-slate-600">${posisiText}</p>` : ''}
               <div>
                 <button type="button"
-                  onclick="openProctorActionModal('${s.nisn}', '${s.nama.replace(/'/g, "\\'")}', '${s.sesiAktif.kodeSoal}', 'Sesi aktif: ${s.sesiAktif.mapel}')"
+                  onclick="openProctorActionModal('${s.nisn}', '${s.nama.replace(/'/g, "\\'")}', '${s.sesiAktif.kodeSoal}', '${posisiText || s.sesiAktif.mapel}')"
                   class="px-2 py-0.5 bg-slate-800 hover:bg-slate-900 text-white rounded text-[10px] font-bold">
                   <i class="fas fa-gavel mr-1"></i> Tindakan / Nilai 0
                 </button>
@@ -4750,7 +4820,6 @@
           `;
         }
 
-        // Badge tracking jumlah pengaktifan & siapa staf terakhir yang mengaktifkan
         const aktivasiBadgeHtml = s.activationCount > 0
           ? `<div class="mt-1.5 text-[11px] text-blue-900 bg-blue-50 border border-blue-200 rounded-lg px-2.5 py-1 max-w-xs leading-snug">
                <span class="font-extrabold">Diaktifkan: ${s.activationCount}x</span><br/>
@@ -4758,7 +4827,6 @@
              </div>`
           : '';
 
-        // Pertahankan seluruh bukti pelanggaran anak yang melanggar
         const ketPelanggaranHtml = (s.violationLogs && s.violationLogs.length > 0)
           ? `<div class="mt-1.5 text-[11px] text-rose-800 bg-rose-50 border border-rose-200 rounded-lg px-2.5 py-1.5 max-w-xs leading-snug font-medium">
                ${s.violationLogs.join('<br/>')}
@@ -4887,7 +4955,10 @@
         username: APP_STATE.staff.username || '',
         role: APP_STATE.staff.role
       } : null;
-      google.script.run.withSuccessHandler(() => loadSiswaAdmin()).toggleStudentStatusAdmin(actualRow, newStatus, staffInfo);
+      google.script.run.withSuccessHandler(() => {
+        loadSiswaAdmin();
+        loadNilaiAdmin();
+      }).toggleStudentStatusAdmin(actualRow, newStatus, staffInfo);
     }
 
     function deleteSiswaRow(actualRow) {
