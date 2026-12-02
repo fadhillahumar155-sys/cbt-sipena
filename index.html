@@ -115,7 +115,7 @@
       z-index: 25;
       pointer-events: none;
       overflow: hidden;
-      opacity: 0.065;
+      opacity: 0.14;
       display: none;
       flex-wrap: wrap;
       gap: 2.5rem;
@@ -282,9 +282,9 @@
           <p class="font-bold flex items-center gap-1.5"><i class="fas fa-shield-alt text-amber-600"></i> Tata Tertib
             &amp; Keamanan Ujian:</p>
           <ul class="list-disc pl-5 space-y-0.5 text-amber-800">
-            <li>Aktifkan mode <strong>Jangan Ganggu (Do Not Disturb)</strong> sebelum memulai ujian.</li>
+            <li>Gunakan aplikasi <strong>Exambro</strong> dan pastikan mode <strong>Jangan Ganggu</strong> aktif.</li>
             <li>Dilarang membuka tab lain, notifikasi, screenshot, zoom layar, atau membagi layar (<em>Split Screen</em>).</li>
-            <li>Pelanggaran keamanan otomatis mengunci akun peserta dan melaporkan posisi soal ke pengawas.</li>
+            <li>Pelanggaran keamanan otomatis mengunci akun peserta dan mencatat riwayat ke pengawas.</li>
           </ul>
         </div>
 
@@ -610,7 +610,7 @@
           <div class="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h3 class="text-base sm:text-lg font-extrabold text-slate-900">Data Peserta / Siswa</h3>
-              <p class="text-xs text-slate-500">Kelola status aktif/blokir peserta ujian per kelas dan ruang</p>
+              <p class="text-xs text-slate-500">Pantau status pengumpulan terakhir, riwayat aktivasi staf, dan bukti pelanggaran</p>
             </div>
             <button id="btn-add-siswa" type="button" onclick="openSiswaModal()"
               class="px-4 py-2.5 bg-blue-700 hover:bg-blue-800 text-white font-bold text-xs sm:text-sm rounded-xl shadow-sm flex items-center gap-2">
@@ -648,8 +648,8 @@
                   <th class="py-3 px-4">NISN / No. Peserta</th>
                   <th class="py-3 px-4">Nama Lengkap</th>
                   <th class="py-3 px-4">Kelas / Ruang</th>
-                  <th class="py-3 px-4">Progres Ujian</th>
-                  <th class="py-3 px-4">Status &amp; Bukti Pelanggaran</th>
+                  <th class="py-3 px-4">Status Pengumpulan Terakhir</th>
+                  <th class="py-3 px-4">Status Akun &amp; Audit Pelanggaran / Aktivasi</th>
                   <th class="py-3 px-4 text-right">Aksi</th>
                 </tr>
               </thead>
@@ -1417,27 +1417,34 @@
     </div>
   </div>
 
-  <!-- MODAL 11: PERINGATAN DETEKSI DIAM / TERTIDUR (IDLE WARNING) -->
-  <div id="modal-idle-warning"
-    class="hidden fixed inset-0 z-[70] bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
-    <div class="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl border-2 border-amber-400 text-center space-y-4">
-      <div class="w-16 h-16 mx-auto rounded-full bg-amber-100 text-amber-600 flex items-center justify-center text-3xl animate-bounce">
-        <i class="fas fa-user-clock"></i>
+  <!-- MODAL 11: TINDAKAN SESI & BERITA ACARA PENGAWAS (TARIK NILAI / DISKUALIFIKASI NILAI 0) -->
+  <div id="modal-proctor-action"
+    class="hidden fixed inset-0 z-[75] bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4">
+      <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+        <h3 class="font-extrabold text-slate-900 text-base">Tindakan Sesi &amp; Berita Acara Pengawas</h3>
+        <button type="button" onclick="document.getElementById('modal-proctor-action').classList.add('hidden')"
+          class="text-slate-400 hover:text-slate-600"><i class="fas fa-times"></i></button>
       </div>
-      <div class="space-y-1.5">
-        <h3 class="font-extrabold text-slate-900 text-lg">Apakah Anda Masih Mengerjakan?</h3>
-        <p class="text-xs text-slate-600 leading-relaxed">
-          Tidak terdeteksi aktivitas pada layar ujian selama <strong>2 menit</strong>. Klik tombol di bawah untuk melanjutkan ujian.
-        </p>
+      <div class="bg-slate-50 border border-slate-200 rounded-2xl p-3 text-xs space-y-1">
+        <p><strong>Peserta:</strong> <span id="proc-act-nama">-</span> (<span id="proc-act-nisn">-</span>)</p>
+        <p><strong>Paket Soal:</strong> <span id="proc-act-kode">-</span> • <span id="proc-act-prog" class="font-semibold text-blue-700">-</span></p>
       </div>
-      <div class="bg-rose-50 border border-rose-200 rounded-2xl py-3 px-4">
-        <p class="text-[11px] font-bold text-rose-700 uppercase tracking-wider">Otomatis Terkunci Dalam</p>
-        <p class="text-3xl font-black font-mono text-rose-600 mt-0.5"><span id="idle-countdown-sec">20</span> <span class="text-sm font-bold">detik</span></p>
+      <div class="space-y-2">
+        <label class="block text-xs font-bold text-slate-700">Catatan / Alasan Pelanggaran (Wajib jika Diskualifikasi Nilai 0)</label>
+        <textarea id="proc-act-reason" rows="2" placeholder="Contoh: Tertangkap basah menyontek / Dibatalkan panitia karena seragam tidak lengkap"
+          class="w-full p-2.5 border border-slate-300 rounded-xl text-xs"></textarea>
       </div>
-      <button type="button" onclick="acknowledgeIdleWarning()"
-        class="w-full py-3.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white font-extrabold rounded-2xl shadow-lg text-sm transition flex items-center justify-center gap-2">
-        <i class="fas fa-check-circle"></i> Ya, Lanjutkan Ujian
-      </button>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+        <button type="button" onclick="executeProctorAction(false)"
+          class="py-2.5 px-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-xs shadow">
+          <i class="fas fa-check-circle mr-1"></i> Tarik &amp; Kumpulkan Sesi
+        </button>
+        <button type="button" onclick="executeProctorAction(true)"
+          class="py-2.5 px-3 bg-rose-600 hover:bg-rose-700 text-white font-extrabold rounded-xl text-xs shadow">
+          <i class="fas fa-ban mr-1"></i> Diskualifikasi (Nilai 0)
+        </button>
+      </div>
     </div>
   </div>
 
@@ -1762,8 +1769,10 @@
           ? String(prevData[0].keterangan_pelanggaran).trim()
           : '';
 
-        const countPrev = prevNote ? prevNote.split(' | ').length : 0;
-        const newEntry = `[#${countPrev + 1} Pukul ${nowStr}] ${reasonDetail ? String(reasonDetail).trim() : 'Pelanggaran keamanan'}`;
+        const countViolations = prevNote
+          ? prevNote.split(' | ').filter(entry => !entry.startsWith('[AKTIFKAN KE-')).length
+          : 0;
+        const newEntry = `[#${countViolations + 1} Pukul ${nowStr}] ${reasonDetail ? String(reasonDetail).trim() : 'Pelanggaran keamanan'}`;
         const combinedNote = prevNote ? `${prevNote} | ${newEntry}` : newEntry;
 
         const { error } = await sbClient
@@ -1870,7 +1879,7 @@
         if (role === 'admin') {
           const { data } = await sbClient.from('admin').select('*').eq('username', u).eq('password', p).limit(1);
           if (data && data.length) {
-            return { success: true, name: data[0].nama_admin || 'Administrator Utama', role: 'admin', mata: '' };
+            return { success: true, name: data[0].nama_admin || 'Administrator Utama', username: u, role: 'admin', mata: '' };
           }
           return { success: false, message: 'Username atau Password Admin tidak sesuai.' };
         }
@@ -1880,7 +1889,7 @@
           if (data && data.length) {
             const nama = data[0].nama_proktor || 'Proktor Pengawas';
             const ruang = data[0].ruang_tugas || '';
-            return { success: true, name: ruang ? `${nama} - ${ruang}` : nama, role: 'proktor', mata: '' };
+            return { success: true, name: ruang ? `${nama} - ${ruang}` : nama, username: u, role: 'proktor', mata: '' };
           }
           return { success: false, message: 'Username atau Password Proktor tidak sesuai.' };
         }
@@ -1888,7 +1897,7 @@
         if (role === 'guru') {
           const { data } = await sbClient.from('guru').select('*').eq('username', u).eq('password', p).limit(1);
           if (data && data.length) {
-            return { success: true, name: data[0].nama_guru, role: 'guru', mata: data[0].mata_pelajaran };
+            return { success: true, name: data[0].nama_guru, username: u, role: 'guru', mata: data[0].mata_pelajaran };
           }
           return { success: false, message: 'Akun guru tidak ditemukan atau password salah.' };
         }
@@ -2107,41 +2116,45 @@
 
       async getStudentsAdmin() {
         ensureSupabaseReady();
-        const [resSiswa, resSesi, resNilai] = await Promise.all([
+        const [resSiswa, resSesi, resNilai, resPkg] = await Promise.all([
           sbClient.from('siswa').select('*').order('id', { ascending: true }).range(0, 4999),
-          sbClient.from('sesi_ujian').select('no_peserta, kode_soal, jawaban_json, urutan_soal_json, updated_at').range(0, 4999),
-          sbClient.from('nilai').select('no_peserta, mata_pelajaran, skor').range(0, 9999)
+          sbClient.from('sesi_ujian').select('no_peserta, kode_soal, updated_at').range(0, 4999),
+          sbClient.from('nilai').select('id, no_peserta, mata_pelajaran, waktu_selesai').order('id', { ascending: true }).range(0, 9999),
+          sbClient.from('paket_soal').select('kode_soal, mata_pelajaran').range(0, 999)
         ]);
         if (resSiswa.error) throw resSiswa.error;
 
+        const kodeToMapel = {};
+        (resPkg.data || []).forEach(p => {
+          kodeToMapel[String(p.kode_soal).trim()] = p.mata_pelajaran;
+        });
+
         const sesiMap = {};
         (resSesi.data || []).forEach(s => {
-          const ansObj = s.jawaban_json || {};
-          const answered = Object.keys(ansObj).filter(k => {
-            const v = ansObj[k];
-            if (v === null || v === undefined || v === '') return false;
-            if (Array.isArray(v)) return v.length > 0;
-            if (typeof v === 'object') return Object.keys(v).length > 0;
-            return true;
-          }).length;
-          const total = Array.isArray(s.urutan_soal_json) ? s.urutan_soal_json.length : 0;
+          const k = String(s.kode_soal).trim();
           sesiMap[String(s.no_peserta).trim()] = {
-            kodeSoal: s.kode_soal,
-            answered,
-            total,
+            kodeSoal: k,
+            mapel: kodeToMapel[k] || k,
             updatedAt: s.updated_at
           };
         });
 
-        const nilaiMap = {};
+        const lastFinishMap = {};
         (resNilai.data || []).forEach(n => {
           const key = String(n.no_peserta).trim();
-          if (!nilaiMap[key]) nilaiMap[key] = [];
-          nilaiMap[key].push(`${n.mata_pelajaran} (${n.skor})`);
+          lastFinishMap[key] = {
+            mapel: n.mata_pelajaran,
+            waktuSelesai: n.waktu_selesai || '-'
+          };
         });
 
         return (resSiswa.data || []).map(r => {
           const cleanNisn = String(r.no_peserta || '').trim();
+          const rawLog = String(r.keterangan_pelanggaran || '').trim();
+          const entries = rawLog ? rawLog.split(' | ') : [];
+          const activationLogs = entries.filter(e => e.startsWith('[AKTIFKAN KE-'));
+          const violationLogs = entries.filter(e => !e.startsWith('[AKTIFKAN KE-'));
+
           return {
             actualRow: r.id,
             colA: r.no_urut || '',
@@ -2151,9 +2164,12 @@
             kelas: r.kelas,
             status: r.status || 'Aktif',
             ruang: r.ruang || '-',
-            keteranganPelanggaran: r.keterangan_pelanggaran || '',
-            progresSesi: sesiMap[cleanNisn] || null,
-            riwayatSelesai: nilaiMap[cleanNisn] || []
+            keteranganPelanggaran: rawLog,
+            violationLogs,
+            activationCount: activationLogs.length,
+            lastActivationLog: activationLogs.length ? activationLogs[activationLogs.length - 1] : '',
+            sesiAktif: sesiMap[cleanNisn] || null,
+            terakhirSelesai: lastFinishMap[cleanNisn] || null
           };
         });
       },
@@ -2197,11 +2213,84 @@
         return { success: true };
       },
 
-      async toggleStudentStatusAdmin(actualRow, newStatus) {
+      async toggleStudentStatusAdmin(actualRow, newStatus, staffInfo = null) {
         ensureSupabaseReady();
-        const { error } = await sbClient.from('siswa').update({ status: newStatus }).eq('id', Number(actualRow));
+        const rowId = Number(actualRow);
+        const updatePayload = { status: newStatus };
+
+        if (newStatus === 'Aktif') {
+          const { data: prevData } = await sbClient
+            .from('siswa')
+            .select('keterangan_pelanggaran')
+            .eq('id', rowId)
+            .limit(1);
+
+          const prevNote = (prevData && prevData[0] && prevData[0].keterangan_pelanggaran)
+            ? String(prevData[0].keterangan_pelanggaran).trim()
+            : '';
+
+          const prevEntries = prevNote ? prevNote.split(' | ') : [];
+          const prevActCount = prevEntries.filter(e => e.startsWith('[AKTIFKAN KE-')).length;
+          const nowStr = new Date().toLocaleTimeString('id-ID');
+          const staffLabel = staffInfo
+            ? `${staffInfo.name} (${staffInfo.role.toUpperCase()}${staffInfo.username ? ' • ' + staffInfo.username : ''})`
+            : 'Staff';
+
+          const actEntry = `[AKTIFKAN KE-${prevActCount + 1} • Pukul ${nowStr}] Oleh: ${staffLabel}`;
+          updatePayload.keterangan_pelanggaran = prevNote ? `${prevNote} | ${actEntry}` : actEntry;
+        }
+
+        const { error } = await sbClient.from('siswa').update(updatePayload).eq('id', rowId);
         if (error) throw error;
         return { success: true };
+      },
+
+      async forceSubmitOrDisqualifySession(nisn, kodeSoal, isDisqualified = false, manualReason = '', staffInfo = null) {
+        ensureSupabaseReady();
+        const cleanNisn = String(nisn).trim();
+        const cleanKode = String(kodeSoal).trim();
+
+        const [resSiswa, resPkg, resSesi] = await Promise.all([
+          sbClient.from('siswa').select('*').eq('no_peserta', cleanNisn).limit(1),
+          sbClient.from('paket_soal').select('*').eq('kode_soal', cleanKode).limit(1),
+          sbClient.from('sesi_ujian').select('*').eq('no_peserta', cleanNisn).eq('kode_soal', cleanKode).limit(1)
+        ]);
+
+        const st = (resSiswa.data && resSiswa.data[0]) || { nama_lengkap: '-', kelas: '-', ruang: '-', keterangan_pelanggaran: '' };
+        const pkg = (resPkg.data && resPkg.data[0]) || { mata_pelajaran: cleanKode };
+        const sesi = (resSesi.data && resSesi.data[0]) || null;
+
+        if (isDisqualified) {
+          const timestamp = formatWibTimestamp();
+          const alasanBersih = String(manualReason || 'Pelanggaran tata tertib / menyontek').trim();
+          const staffLabel = staffInfo ? ` oleh ${staffInfo.name}` : '';
+          const prevNote = String(st.keterangan_pelanggaran || '').trim();
+          const newEntry = `[DISKUALIFIKASI NILAI 0 • ${timestamp}] ${alasanBersih}${staffLabel} [Mapel: ${pkg.mata_pelajaran}]`;
+          const combinedNote = prevNote ? `${prevNote} | ${newEntry}` : newEntry;
+
+          await sbClient.from('siswa').update({
+            status: 'Tidak Aktif',
+            keterangan_pelanggaran: combinedNote
+          }).eq('no_peserta', cleanNisn);
+
+          await sbClient.from('nilai').insert({
+            no_peserta: cleanNisn,
+            nama_siswa: st.nama_lengkap,
+            kelas: st.kelas,
+            ruang: st.ruang || '-',
+            mata_pelajaran: pkg.mata_pelajaran,
+            kode_soal: cleanKode,
+            skor: 0,
+            waktu_selesai: `DISKUALIFIKASI (${alasanBersih})`,
+            detail_jawaban_json: {}
+          });
+
+          await sbClient.from('sesi_ujian').delete().eq('no_peserta', cleanNisn).eq('kode_soal', cleanKode);
+          return { success: true, mode: 'disqualified' };
+        }
+
+        const savedAnswers = sesi ? (sesi.jawaban_json || {}) : {};
+        return await SUPABASE_HANDLERS.submitTkaExam(cleanNisn, cleanKode, savedAnswers);
       },
 
       async getTeachersAdmin() {
@@ -2800,15 +2889,9 @@
     }
 
     /* =======================================================================
-     * 4. KEAMANAN UJIAN TOTAL (ANTI-INSPECT, COPY, ZOOM, FULLSCREEN & IPAD)
+     * 4. KEAMANAN UJIAN TOTAL (TANPA DETEKSI IDLE 2 MENIT — KOMPATIBEL EXAMBRO)
      * ======================================================================= */
-    let EXAM_LAST_TOUCH_TS = Date.now();
     let EXAM_DOM_OBSERVER = null;
-    let EXAM_IDLE_WARNING_OPEN = false;
-    let EXAM_IDLE_COUNTDOWN_INTERVAL = null;
-    let EXAM_IDLE_SECONDS_LEFT = 20;
-    const IDLE_TRIGGER_LIMIT_SEC = 120; // 2 menit diam memicu peringatan
-    const IDLE_FINAL_EXEMPT_SEC = 120;  // Nonaktif di 2 menit terakhir ujian
     const IS_IPAD_OR_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
       (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
@@ -3005,11 +3088,9 @@
         await requestFullScreenAndWakeLock();
       };
 
+      // Pertahankan layar tetap menyala saat siswa berinteraksi
       ['touchstart', 'mousemove', 'click', 'keydown', 'scroll'].forEach(evt => {
         document.addEventListener(evt, () => {
-          if (!EXAM_IDLE_WARNING_OPEN) {
-            EXAM_LAST_TOUCH_TS = Date.now();
-          }
           if (APP_STATE.exam.active && !document.hidden) {
             acquireScreenWakeLock();
           }
@@ -3158,11 +3239,7 @@
         }
         if (APP_STATE.exam.active && !APP_STATE.exam.submitting && document.hidden) {
           setPrivacyCurtain(true);
-          const idleSec = Math.round((Date.now() - EXAM_LAST_TOUCH_TS) / 1000);
-          const kategori = idleSec >= 120
-            ? `TERTIDUR / LAYAR MATI SENDIRI (Diam ${idleSec} dtk)`
-            : `NYONTEK TAB LAIN / BUKA APLIKASI`;
-          triggerCheatViolation(kategori);
+          triggerCheatViolation('NYONTEK TAB LAIN / BUKA APLIKASI / LAYAR KELUAR');
         }
       });
 
@@ -3177,11 +3254,7 @@
             setPrivacyCurtain(false);
             return;
           }
-          const idleSec = Math.round((Date.now() - EXAM_LAST_TOUCH_TS) / 1000);
-          const kategori = idleSec >= 120
-            ? `TERTIDUR / LAYAR MATI SENDIRI (Diam ${idleSec} dtk)`
-            : `COBA SCREENSHOT LAYAR / BUKA PENCARIAN & APLIKASI MELAYANG`;
-          triggerCheatViolation(kategori);
+          triggerCheatViolation('COBA SCREENSHOT LAYAR / BUKA PENCARIAN & APLIKASI MELAYANG');
         }, graceMs);
       });
 
@@ -3205,6 +3278,25 @@
         window.visualViewport.addEventListener('resize', checkViewportTampering);
       }
 
+      // 7. Deteksi Gestur Screenshot 3 Jari di HP Android
+      document.addEventListener('touchstart', (e) => {
+        if (!APP_STATE.exam.active || APP_STATE.exam.submitting) return;
+        if (e.touches && e.touches.length >= 3) {
+          e.preventDefault();
+          setPrivacyCurtain(true);
+          triggerCheatViolation('COBA SCREENSHOT 3 JARI DI HP');
+        }
+      }, { passive: false });
+
+      document.addEventListener('touchmove', (e) => {
+        if (!APP_STATE.exam.active || APP_STATE.exam.submitting) return;
+        if (e.touches && e.touches.length >= 3) {
+          e.preventDefault();
+          setPrivacyCurtain(true);
+          triggerCheatViolation('COBA SCREENSHOT 3 JARI DI HP');
+        }
+      }, { passive: false });
+
       window.addEventListener('online', () => {
         if (APP_STATE.exam.active) persistExamProgress(true);
       });
@@ -3212,7 +3304,6 @@
 
     function triggerCheatViolation(reason) {
       if (!APP_STATE.exam.active || APP_STATE.exam.submitting) return;
-      closeIdleWarningModalOnly();
 
       const currentNo = (APP_STATE.exam.currentIndex || 0) + 1;
       const qs = APP_STATE.exam.questions || [];
@@ -3272,73 +3363,15 @@
     }
 
     /* =======================================================================
-     * 5. DETEKSI IDLE (DIAM > 2 MENIT) & TIMER UJIAN
+     * 5. TIMER & NAVIGASI SOAL SISWA (4 JENIS SOAL INTERAKTIF)
      * ======================================================================= */
-    function checkStudentIdleActivity() {
-      if (!APP_STATE.exam.active || APP_STATE.exam.submitting) return;
-      if (APP_STATE.exam.durationSeconds <= IDLE_FINAL_EXEMPT_SEC) return;
-      if (EXAM_IDLE_WARNING_OPEN) return;
-
-      const idleSec = Math.floor((Date.now() - EXAM_LAST_TOUCH_TS) / 1000);
-      if (idleSec >= IDLE_TRIGGER_LIMIT_SEC) {
-        openIdleWarningModal();
-      }
-    }
-
-    function openIdleWarningModal() {
-      if (EXAM_IDLE_WARNING_OPEN || !APP_STATE.exam.active || APP_STATE.exam.submitting) return;
-      EXAM_IDLE_WARNING_OPEN = true;
-      EXAM_IDLE_SECONDS_LEFT = 20;
-
-      const modal = document.getElementById('modal-idle-warning');
-      const secEl = document.getElementById('idle-countdown-sec');
-      if (secEl) secEl.textContent = EXAM_IDLE_SECONDS_LEFT;
-      if (modal) modal.classList.remove('hidden');
-
-      try { if (navigator.vibrate) navigator.vibrate([200, 100, 200]); } catch (e) { }
-
-      clearInterval(EXAM_IDLE_COUNTDOWN_INTERVAL);
-      EXAM_IDLE_COUNTDOWN_INTERVAL = setInterval(() => {
-        if (!APP_STATE.exam.active || !EXAM_IDLE_WARNING_OPEN) {
-          closeIdleWarningModalOnly();
-          return;
-        }
-        EXAM_IDLE_SECONDS_LEFT--;
-        if (secEl) secEl.textContent = Math.max(0, EXAM_IDLE_SECONDS_LEFT);
-
-        if (EXAM_IDLE_SECONDS_LEFT <= 0) {
-          closeIdleWarningModalOnly();
-          triggerCheatViolation('TERTIDUR / TIDAK ADA AKTIVITAS (Diam > 2 menit + tidak merespons peringatan 20 dtk)');
-        }
-      }, 1000);
-    }
-
-    function closeIdleWarningModalOnly() {
-      EXAM_IDLE_WARNING_OPEN = false;
-      clearInterval(EXAM_IDLE_COUNTDOWN_INTERVAL);
-      EXAM_IDLE_COUNTDOWN_INTERVAL = null;
-      const modal = document.getElementById('modal-idle-warning');
-      if (modal) modal.classList.add('hidden');
-    }
-
-    function acknowledgeIdleWarning() {
-      EXAM_LAST_TOUCH_TS = Date.now();
-      closeIdleWarningModalOnly();
-      if (APP_STATE.exam.active && !document.hidden) {
-        requestFullScreenAndWakeLock();
-      }
-    }
-
     function startExamTimer() {
-      EXAM_LAST_TOUCH_TS = Date.now();
-      closeIdleWarningModalOnly();
       clearInterval(APP_STATE.exam.timerInterval);
       updateTimerDisplay();
       APP_STATE.exam.timerInterval = setInterval(() => {
         if (!APP_STATE.exam.active) return;
         APP_STATE.exam.durationSeconds--;
         updateTimerDisplay();
-        checkStudentIdleActivity();
         if (APP_STATE.exam.durationSeconds % 15 === 0) {
           persistExamProgress(true);
         }
@@ -3676,7 +3709,7 @@
     }
 
     /* =======================================================================
-     * 6. KONFIRMASI & PENGIRIMAN JAWABAN UJIAN (ANTI-MACET)
+     * 6. KONFIRMASI & PENGIRIMAN JAWABAN UJIAN (AUTO-SUBMIT SAAT WAKTU HABIS)
      * ======================================================================= */
     function openConfirmFinishModal() {
       const qs = APP_STATE.exam.questions || [];
@@ -3702,7 +3735,6 @@
     function submitExamNow(isAutoTimeout = false) {
       if (APP_STATE.exam.submitting) return;
       APP_STATE.exam.submitting = true;
-      closeIdleWarningModalOnly();
 
       const btnConfirm = document.getElementById('btn-confirm-submit-exam');
       if (btnConfirm) {
@@ -4642,7 +4674,7 @@
       }).bulkSaveQuestionItems(pkgCode, parsedQuestions);
     }
 
-    /* --- DATA SISWA / PESERTA --- */
+    /* --- DATA SISWA / PESERTA (STATUS PENGUMPULAN + AUDIT AKTIVASI & PELANGGARAN) --- */
     function loadSiswaAdmin() {
       google.script.run.withSuccessHandler(list => {
         APP_STATE.adminData.siswaList = list || [];
@@ -4689,43 +4721,65 @@
         const isAktif = s.status === 'Aktif';
         const nextStatus = isAktif ? 'Tidak Aktif' : 'Aktif';
 
-        let progresHtml = '<span class="text-[11px] text-slate-400 font-medium">Belum Mulai</span>';
-        if (s.progresSesi && s.progresSesi.total > 0) {
-          const pct = Math.min(100, Math.round((s.progresSesi.answered / s.progresSesi.total) * 100));
-          progresHtml = `
-            <div class="w-32 space-y-1">
-              <div class="flex justify-between text-[11px] font-extrabold text-blue-800">
-                <span>${s.progresSesi.answered}/${s.progresSesi.total} Soal</span>
-                <span>${pct}%</span>
+        // Kolom Status Pengumpulan Terakhir (Tanpa bar progres & tanpa angka nilai)
+        let statusUjianHtml = '<span class="text-[11px] text-slate-400 font-medium">Belum Mulai</span>';
+        if (s.sesiAktif) {
+          statusUjianHtml = `
+            <div class="space-y-1">
+              <span class="inline-flex items-center gap-1 px-2.5 py-1 bg-amber-50 text-amber-800 border border-amber-200 rounded-lg text-[11px] font-bold">
+                <i class="fas fa-pen"></i> Sedang Ujian (${s.sesiAktif.mapel})
+              </span>
+              <div>
+                <button type="button"
+                  onclick="openProctorActionModal('${s.nisn}', '${s.nama.replace(/'/g, "\\'")}', '${s.sesiAktif.kodeSoal}', 'Sesi aktif: ${s.sesiAktif.mapel}')"
+                  class="px-2 py-0.5 bg-slate-800 hover:bg-slate-900 text-white rounded text-[10px] font-bold">
+                  <i class="fas fa-gavel mr-1"></i> Tindakan / Nilai 0
+                </button>
               </div>
-              <div class="w-full h-2 bg-slate-200 rounded-full overflow-hidden">
-                <div class="h-full bg-blue-600 rounded-full transition-all" style="width:${pct}%"></div>
-              </div>
-              <div class="text-[10px] text-slate-500 font-semibold">Sedang Mengerjakan (${s.progresSesi.kodeSoal})</div>
             </div>
           `;
-        } else if (s.riwayatSelesai && s.riwayatSelesai.length > 0) {
-          progresHtml = `<span class="inline-flex items-center gap-1 px-2.5 py-1 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-lg text-[11px] font-bold"><i class="fas fa-check-circle"></i> Selesai (${s.riwayatSelesai[s.riwayatSelesai.length - 1]})</span>`;
+        } else if (s.terakhirSelesai) {
+          statusUjianHtml = `
+            <div class="space-y-0.5 text-[11px]">
+              <span class="inline-flex items-center gap-1 px-2.5 py-0.5 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-lg font-extrabold">
+                <i class="fas fa-check-circle"></i> Selesai
+              </span>
+              <p class="font-bold text-slate-800 pt-0.5">${s.terakhirSelesai.mapel}</p>
+              <p class="text-[10px] text-slate-500 font-mono">${s.terakhirSelesai.waktuSelesai}</p>
+            </div>
+          `;
         }
 
-        const ketPelanggaran = s.keteranganPelanggaran
-          ? `<div class="mt-1.5 text-[11px] text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-2.5 py-1.5 max-w-xs leading-snug font-medium">${s.keteranganPelanggaran}</div>`
+        // Badge tracking jumlah pengaktifan & siapa staf terakhir yang mengaktifkan
+        const aktivasiBadgeHtml = s.activationCount > 0
+          ? `<div class="mt-1.5 text-[11px] text-blue-900 bg-blue-50 border border-blue-200 rounded-lg px-2.5 py-1 max-w-xs leading-snug">
+               <span class="font-extrabold">Diaktifkan: ${s.activationCount}x</span><br/>
+               <span class="text-[10px] text-blue-700">${s.lastActivationLog}</span>
+             </div>`
+          : '';
+
+        // Pertahankan seluruh bukti pelanggaran anak yang melanggar
+        const ketPelanggaranHtml = (s.violationLogs && s.violationLogs.length > 0)
+          ? `<div class="mt-1.5 text-[11px] text-rose-800 bg-rose-50 border border-rose-200 rounded-lg px-2.5 py-1.5 max-w-xs leading-snug font-medium">
+               ${s.violationLogs.join('<br/>')}
+             </div>`
           : '';
 
         return `
-          <tr class="hover:bg-slate-50">
+          <tr class="hover:bg-slate-50 align-top">
             <td class="py-3 px-4 font-mono font-bold text-slate-800">${s.nisn}</td>
             <td class="py-3 px-4 font-semibold text-slate-900">${s.nama}</td>
             <td class="py-3 px-4">${s.kelas} / ${s.ruang}</td>
-            <td class="py-3 px-4">${progresHtml}</td>
+            <td class="py-3 px-4">${statusUjianHtml}</td>
             <td class="py-3 px-4">
               <button type="button" onclick="toggleSiswaStatus(${s.actualRow}, '${nextStatus}')"
                       class="px-2.5 py-1 rounded-full text-xs font-extrabold ${isAktif ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-700'}">
                 ${s.status}
               </button>
-              ${ketPelanggaran}
+              ${aktivasiBadgeHtml}
+              ${ketPelanggaranHtml}
             </td>
-            <td class="py-3 px-4 text-right space-x-1">
+            <td class="py-3 px-4 text-right space-x-1 whitespace-nowrap">
               ${isAdmin ? `
                 <button type="button" onclick="editSiswaModal(${s.actualRow})" class="px-2.5 py-1 bg-amber-100 hover:bg-amber-200 text-amber-900 rounded-lg text-xs font-bold">
                   <i class="fas fa-edit"></i>
@@ -4734,14 +4788,51 @@
                   <i class="fas fa-trash"></i>
                 </button>
               ` : `
-                <button type="button" onclick="toggleSiswaStatus(${s.actualRow}, 'Aktif')" class="px-2.5 py-1 bg-blue-100 text-blue-800 rounded-lg text-xs font-bold">
-                  Reset Aktif
+                <button type="button" onclick="toggleSiswaStatus(${s.actualRow}, 'Aktif')" class="px-2.5 py-1 bg-blue-100 hover:bg-blue-200 text-blue-800 rounded-lg text-xs font-bold">
+                  Aktifkan Akun
                 </button>
               `}
             </td>
           </tr>
         `;
       }).join('');
+    }
+
+    let ACTIVE_PROCTOR_TARGET = null;
+    function openProctorActionModal(nisn, nama, kodeSoal, progText) {
+      ACTIVE_PROCTOR_TARGET = { nisn, nama, kodeSoal };
+      document.getElementById('proc-act-nama').textContent = nama;
+      document.getElementById('proc-act-nisn').textContent = nisn;
+      document.getElementById('proc-act-kode').textContent = kodeSoal;
+      document.getElementById('proc-act-prog').textContent = progText;
+      document.getElementById('proc-act-reason').value = '';
+      document.getElementById('modal-proctor-action').classList.remove('hidden');
+    }
+
+    function executeProctorAction(isDisqualified) {
+      if (!ACTIVE_PROCTOR_TARGET) return;
+      const reason = document.getElementById('proc-act-reason').value.trim();
+      if (isDisqualified && !reason) {
+        return showSystemNotice('Tuliskan alasan pelanggaran pada kolom catatan terlebih dahulu sebagai bukti Berita Acara.');
+      }
+      const { nisn, kodeSoal } = ACTIVE_PROCTOR_TARGET;
+      const staffInfo = APP_STATE.staff ? {
+        name: APP_STATE.staff.name,
+        username: APP_STATE.staff.username || '',
+        role: APP_STATE.staff.role
+      } : null;
+
+      google.script.run.withSuccessHandler(() => {
+        document.getElementById('modal-proctor-action').classList.add('hidden');
+        loadSiswaAdmin();
+        loadNilaiAdmin();
+        showSystemNotice(
+          isDisqualified
+            ? 'Peserta telah didiskualifikasi, akun dikunci, dan Nilai 0 tercatat di Rekap Nilai.'
+            : 'Jawaban terakhir peserta berhasil ditarik, dihitung, dan masuk ke Rekap Nilai.',
+          'Tindakan Berhasil'
+        );
+      }).forceSubmitOrDisqualifySession(nisn, kodeSoal, isDisqualified, reason, staffInfo);
     }
 
     function openSiswaModal() {
@@ -4791,7 +4882,12 @@
     }
 
     function toggleSiswaStatus(actualRow, newStatus) {
-      google.script.run.withSuccessHandler(() => loadSiswaAdmin()).toggleStudentStatusAdmin(actualRow, newStatus);
+      const staffInfo = APP_STATE.staff ? {
+        name: APP_STATE.staff.name,
+        username: APP_STATE.staff.username || '',
+        role: APP_STATE.staff.role
+      } : null;
+      google.script.run.withSuccessHandler(() => loadSiswaAdmin()).toggleStudentStatusAdmin(actualRow, newStatus, staffInfo);
     }
 
     function deleteSiswaRow(actualRow) {
