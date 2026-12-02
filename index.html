@@ -3,7 +3,7 @@
 
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>SIPENA - Sistem Penilaian Akademik CBT Online</title>
 
   <!-- Preconnect ke Server agar Koneksi Jauh Lebih Cepat -->
@@ -60,6 +60,7 @@
       background-color: #f1f5f9;
       color: #0f172a;
       overflow-x: hidden;
+      overscroll-behavior-y: none;
     }
 
     .exam-font-sm { font-size: 0.9rem; line-height: 1.65; }
@@ -282,7 +283,7 @@
             &amp; Keamanan Ujian:</p>
           <ul class="list-disc pl-5 space-y-0.5 text-amber-800">
             <li>Aktifkan mode <strong>Jangan Ganggu (Do Not Disturb)</strong> sebelum memulai ujian.</li>
-            <li>Dilarang membuka tab lain, notifikasi, screenshot, menu browser, atau membagi layar (<em>Split Screen</em>).</li>
+            <li>Dilarang membuka tab lain, notifikasi, screenshot, zoom layar, atau membagi layar (<em>Split Screen</em>).</li>
             <li>Pelanggaran keamanan otomatis mengunci akun peserta dan melaporkan posisi soal ke pengawas.</li>
           </ul>
         </div>
@@ -646,8 +647,8 @@
                 <tr>
                   <th class="py-3 px-4">NISN / No. Peserta</th>
                   <th class="py-3 px-4">Nama Lengkap</th>
-                  <th class="py-3 px-4">Kelas</th>
-                  <th class="py-3 px-4">Ruang</th>
+                  <th class="py-3 px-4">Kelas / Ruang</th>
+                  <th class="py-3 px-4">Progres Ujian</th>
                   <th class="py-3 px-4">Status &amp; Bukti Pelanggaran</th>
                   <th class="py-3 px-4 text-right">Aksi</th>
                 </tr>
@@ -1209,7 +1210,7 @@
     </div>
   </div>
 
-    <!-- MODAL 6: IMPORT MASSAL & UPLOAD CSV (4 JENIS SOAL) -->
+  <!-- MODAL 6: IMPORT MASSAL & UPLOAD CSV (4 JENIS SOAL) -->
   <div id="modal-bulk-import"
     class="hidden fixed inset-0 z-50 bg-slate-900/65 backdrop-blur-sm flex items-center justify-center p-4">
     <div class="bg-white rounded-3xl max-w-2xl w-full p-6 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
@@ -1416,7 +1417,7 @@
     </div>
   </div>
 
-<!-- MODAL 11: PERINGATAN DETEKSI DIAM / TERTIDUR (IDLE WARNING) -->
+  <!-- MODAL 11: PERINGATAN DETEKSI DIAM / TERTIDUR (IDLE WARNING) -->
   <div id="modal-idle-warning"
     class="hidden fixed inset-0 z-[70] bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
     <div class="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl border-2 border-amber-400 text-center space-y-4">
@@ -1439,7 +1440,7 @@
       </button>
     </div>
   </div>
-  
+
   <!-- Pelindung Layar Hitam & Watermark Identitas Siswa -->
   <div id="exam-privacy-curtain">
     <div class="space-y-2">
@@ -1449,6 +1450,24 @@
     </div>
   </div>
   <div id="exam-watermark-overlay"></div>
+
+  <!-- Hard-Lock Fullscreen Overlay (Menutup Soal Total Jika Keluar Fullscreen) -->
+  <div id="exam-fullscreen-hardlock"
+    class="hidden fixed inset-0 z-[80] bg-rose-950/95 backdrop-blur-md flex items-center justify-center p-5 text-center text-white">
+    <div class="max-w-sm w-full bg-slate-900 border-2 border-rose-500 rounded-3xl p-6 shadow-2xl space-y-4">
+      <div class="w-16 h-16 mx-auto rounded-full bg-rose-500/20 text-rose-400 flex items-center justify-center text-3xl animate-pulse">
+        <i class="fas fa-expand-arrows-alt"></i>
+      </div>
+      <h3 class="font-extrabold text-lg text-white">Mode Layar Penuh Terputus!</h3>
+      <p class="text-xs text-slate-300 leading-relaxed">
+        Anda terdeteksi keluar dari mode layar penuh. Soal disembunyikan dan akun akan <strong>dikunci permanen</strong> dalam <strong id="fs-lock-countdown" class="text-rose-400 text-base">5</strong> detik!
+      </p>
+      <button type="button" onclick="recoverFullscreenFromHardlock()"
+        class="w-full py-3 bg-rose-600 hover:bg-rose-700 text-white font-extrabold rounded-2xl text-sm shadow-lg">
+        Kembali ke Layar Penuh Sekarang
+      </button>
+    </div>
+  </div>
 
   <!-- ===================================================================== -->
   <!-- JAVASCRIPT LOGIC                                                      -->
@@ -2088,19 +2107,55 @@
 
       async getStudentsAdmin() {
         ensureSupabaseReady();
-        const { data, error } = await sbClient.from('siswa').select('*').order('id', { ascending: true }).range(0, 4999);
-        if (error) throw error;
-        return (data || []).map(r => ({
-          actualRow: r.id,
-          colA: r.no_urut || '',
-          nisn: r.no_peserta,
-          nama: r.nama_lengkap,
-          tingkat: r.tingkat,
-          kelas: r.kelas,
-          status: r.status || 'Aktif',
-          ruang: r.ruang || '-',
-          keteranganPelanggaran: r.keterangan_pelanggaran || ''
-        }));
+        const [resSiswa, resSesi, resNilai] = await Promise.all([
+          sbClient.from('siswa').select('*').order('id', { ascending: true }).range(0, 4999),
+          sbClient.from('sesi_ujian').select('no_peserta, kode_soal, jawaban_json, urutan_soal_json, updated_at').range(0, 4999),
+          sbClient.from('nilai').select('no_peserta, mata_pelajaran, skor').range(0, 9999)
+        ]);
+        if (resSiswa.error) throw resSiswa.error;
+
+        const sesiMap = {};
+        (resSesi.data || []).forEach(s => {
+          const ansObj = s.jawaban_json || {};
+          const answered = Object.keys(ansObj).filter(k => {
+            const v = ansObj[k];
+            if (v === null || v === undefined || v === '') return false;
+            if (Array.isArray(v)) return v.length > 0;
+            if (typeof v === 'object') return Object.keys(v).length > 0;
+            return true;
+          }).length;
+          const total = Array.isArray(s.urutan_soal_json) ? s.urutan_soal_json.length : 0;
+          sesiMap[String(s.no_peserta).trim()] = {
+            kodeSoal: s.kode_soal,
+            answered,
+            total,
+            updatedAt: s.updated_at
+          };
+        });
+
+        const nilaiMap = {};
+        (resNilai.data || []).forEach(n => {
+          const key = String(n.no_peserta).trim();
+          if (!nilaiMap[key]) nilaiMap[key] = [];
+          nilaiMap[key].push(`${n.mata_pelajaran} (${n.skor})`);
+        });
+
+        return (resSiswa.data || []).map(r => {
+          const cleanNisn = String(r.no_peserta || '').trim();
+          return {
+            actualRow: r.id,
+            colA: r.no_urut || '',
+            nisn: cleanNisn,
+            nama: r.nama_lengkap,
+            tingkat: r.tingkat,
+            kelas: r.kelas,
+            status: r.status || 'Aktif',
+            ruang: r.ruang || '-',
+            keteranganPelanggaran: r.keterangan_pelanggaran || '',
+            progresSesi: sesiMap[cleanNisn] || null,
+            riwayatSelesai: nilaiMap[cleanNisn] || []
+          };
+        });
       },
 
       async addStudentAdmin(d) {
@@ -2745,10 +2800,15 @@
     }
 
     /* =======================================================================
-     * 4. KEAMANAN UJIAN ZERO-TOLERANCE + DETEKSI TERTIDUR, SCREENSHOT, TAB LAIN
+     * 4. KEAMANAN UJIAN TOTAL (ANTI-INSPECT, COPY, ZOOM, FULLSCREEN & IPAD)
      * ======================================================================= */
     let EXAM_LAST_TOUCH_TS = Date.now();
     let EXAM_DOM_OBSERVER = null;
+    let EXAM_IDLE_WARNING_OPEN = false;
+    let EXAM_IDLE_COUNTDOWN_INTERVAL = null;
+    let EXAM_IDLE_SECONDS_LEFT = 20;
+    const IDLE_TRIGGER_LIMIT_SEC = 120; // 2 menit diam memicu peringatan
+    const IDLE_FINAL_EXEMPT_SEC = 120;  // Nonaktif di 2 menit terakhir ujian
     const IS_IPAD_OR_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
       (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
@@ -2775,8 +2835,10 @@
     function hideExamWatermarkAndCurtain() {
       const wm = document.getElementById('exam-watermark-overlay');
       const curtain = document.getElementById('exam-privacy-curtain');
+      const hardlock = document.getElementById('exam-fullscreen-hardlock');
       if (wm) wm.style.display = 'none';
       if (curtain) curtain.style.display = 'none';
+      if (hardlock) hardlock.classList.add('hidden');
       if (EXAM_DOM_OBSERVER) {
         EXAM_DOM_OBSERVER.disconnect();
         EXAM_DOM_OBSERVER = null;
@@ -2789,7 +2851,7 @@
       const isVisible = !!(show && APP_STATE.exam.active);
       curtain.style.display = isVisible ? 'flex' : 'none';
       if (isVisible && navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText('').catch(() => {});
+        navigator.clipboard.writeText('').catch(() => { });
       }
     }
 
@@ -2804,10 +2866,8 @@
             const rawCls = typeof node.className === 'string' ? node.className.toLowerCase() : '';
             const combined = rawId + ' ' + rawCls;
 
-            // Abaikan elemen bawaan MathJax & aplikasi SIPENA sendiri
             if (combined.includes('mjx') || combined.includes('mathjax')) continue;
 
-            // Hanya tangkap ekstensi AI spesifik yang menyuntikkan overlay ke layar
             const aiKeywords = ['monica-', 'sider-', 'merlin-', 'chatgpt-sidebar', 'maxai-', 'harpa-'];
             if (aiKeywords.some(kw => combined.includes(kw))) {
               triggerCheatViolation(`EKSTENSI AI TERDETEKSI (${node.tagName})`);
@@ -2936,6 +2996,15 @@
     }
 
     function setupAntiCheatListeners() {
+      let FS_EXIT_COUNT = 0;
+      let FS_HARDLOCK_TIMER = null;
+
+      window.recoverFullscreenFromHardlock = async function () {
+        clearInterval(FS_HARDLOCK_TIMER);
+        document.getElementById('exam-fullscreen-hardlock')?.classList.add('hidden');
+        await requestFullScreenAndWakeLock();
+      };
+
       ['touchstart', 'mousemove', 'click', 'keydown', 'scroll'].forEach(evt => {
         document.addEventListener(evt, () => {
           if (!EXAM_IDLE_WARNING_OPEN) {
@@ -2947,6 +3016,7 @@
         }, { passive: true });
       });
 
+      // 1. Blokir Klik Kanan, Copy, Cut, dan Seret Teks (Drag)
       document.addEventListener('contextmenu', (e) => {
         if (APP_STATE.exam.active) {
           e.preventDefault();
@@ -2954,40 +3024,68 @@
         }
       });
 
-      document.addEventListener('copy', (e) => {
-        if (APP_STATE.exam.active) {
+      ['copy', 'cut'].forEach(evt => {
+        document.addEventListener(evt, (e) => {
+          if (APP_STATE.exam.active) {
+            e.preventDefault();
+            triggerCheatViolation(`COBA ${evt.toUpperCase()} SOAL`);
+          }
+        });
+      });
+
+      document.addEventListener('dragstart', (e) => {
+        if (APP_STATE.exam.active && !e.target.classList?.contains('match-chip')) {
           e.preventDefault();
-          triggerCheatViolation('COBA COPY SOAL');
+          triggerCheatViolation('COBA SERET / DRAG TEKS SOAL');
         }
       });
 
+      // 2. Blokir Inspect Element, DevTools, Copy/Cut/Paste/Select All, Find, Print & Zoom Keyboard
       document.addEventListener('keydown', (e) => {
         if (!APP_STATE.exam.active) return;
         const key = String(e.key || '').toUpperCase();
 
-        if (e.key === 'PrintScreen' || (e.metaKey && e.shiftKey && ['3', '4', '5', 'S'].includes(key)) || (e.ctrlKey && e.shiftKey && key === 'S')) {
+        if (
+          e.key === 'PrintScreen' ||
+          (e.metaKey && e.shiftKey && ['3', '4', '5', 'S'].includes(key)) ||
+          (e.ctrlKey && e.shiftKey && key === 'S')
+        ) {
           e.preventDefault();
           setPrivacyCurtain(true);
           triggerCheatViolation('COBA SCREENSHOT LAYAR');
           return false;
         }
 
-        const isInspect =
+        const isInspectOrSystem =
           e.key === 'F12' ||
+          e.key === 'F3' ||
           (e.ctrlKey && e.shiftKey && ['I', 'J', 'C', 'K'].includes(key)) ||
           (e.metaKey && e.altKey && ['I', 'J', 'C'].includes(key)) ||
-          (e.ctrlKey && ['U', 'S', 'P'].includes(key));
+          (e.ctrlKey && ['U', 'S', 'P', 'F', 'H', 'G'].includes(key));
 
-        if (isInspect) {
+        if (isInspectOrSystem) {
           e.preventDefault();
           e.stopPropagation();
-          triggerCheatViolation('COBA BUKA INSPECT / DEVTOOLS');
+          triggerCheatViolation(`COBA BUKA INSPECT / PINTASAN SISTEM (${e.ctrlKey ? 'Ctrl+' : ''}${key})`);
           return false;
         }
 
-        if ((e.ctrlKey || e.metaKey) && ['C', 'A', 'X'].includes(key)) {
+        const isCopyShortcut =
+          ((e.ctrlKey || e.metaKey) && ['C', 'A', 'X', 'V'].includes(key)) ||
+          (e.ctrlKey && e.key === 'Insert') ||
+          (e.shiftKey && e.key === 'Delete');
+
+        if (isCopyShortcut) {
           e.preventDefault();
-          triggerCheatViolation(`COBA COPY SOAL (Ctrl+${key})`);
+          e.stopPropagation();
+          triggerCheatViolation(`COBA COPY / POTONG SOAL (${e.ctrlKey ? 'Ctrl+' : 'Shift+'}${e.key})`);
+          return false;
+        }
+
+        if ((e.ctrlKey || e.metaKey) && ['+', '-', '=', '_', '0'].includes(e.key)) {
+          e.preventDefault();
+          e.stopPropagation();
+          triggerCheatViolation('COBA ZOOM IN / ZOOM OUT LAYAR');
           return false;
         }
       });
@@ -2999,15 +3097,59 @@
         }
       });
 
+      // Blokir Zoom dengan Ctrl + Scroll Mouse
+      document.addEventListener('wheel', (e) => {
+        if (APP_STATE.exam.active && e.ctrlKey) {
+          e.preventDefault();
+          triggerCheatViolation('COBA ZOOM LAYAR (Ctrl + Scroll)');
+        }
+      }, { passive: false });
+
+      // 3. Hard-Lock Fullscreen (Menutup soal total jika keluar fullscreen & mengunci jika > 1x / > 5 detik)
       ['fullscreenchange', 'webkitfullscreenchange', 'msfullscreenchange'].forEach(evt => {
         document.addEventListener(evt, () => {
           updateFullscreenBannerState();
-          if (APP_STATE.exam.active && !APP_STATE.exam.submitting && !isFullscreenActive() && !IS_IPAD_OR_IOS) {
-            triggerCheatViolation('KELUAR DARI LAYAR PENUH');
+          if (!APP_STATE.exam.active || APP_STATE.exam.submitting || IS_IPAD_OR_IOS) return;
+
+          if (isFullscreenActive()) {
+            clearInterval(FS_HARDLOCK_TIMER);
+            document.getElementById('exam-fullscreen-hardlock')?.classList.add('hidden');
+            return;
           }
+
+          FS_EXIT_COUNT++;
+          if (FS_EXIT_COUNT >= 2) {
+            clearInterval(FS_HARDLOCK_TIMER);
+            document.getElementById('exam-fullscreen-hardlock')?.classList.add('hidden');
+            triggerCheatViolation('MENGAKALI / KELUAR LAYAR PENUH BERULANG KALI (2x)');
+            return;
+          }
+
+          const hardlockEl = document.getElementById('exam-fullscreen-hardlock');
+          const cdEl = document.getElementById('fs-lock-countdown');
+          let secLeft = 5;
+          if (cdEl) cdEl.textContent = secLeft;
+          if (hardlockEl) hardlockEl.classList.remove('hidden');
+
+          clearInterval(FS_HARDLOCK_TIMER);
+          FS_HARDLOCK_TIMER = setInterval(() => {
+            if (!APP_STATE.exam.active || isFullscreenActive()) {
+              clearInterval(FS_HARDLOCK_TIMER);
+              if (hardlockEl) hardlockEl.classList.add('hidden');
+              return;
+            }
+            secLeft--;
+            if (cdEl) cdEl.textContent = Math.max(0, secLeft);
+            if (secLeft <= 0) {
+              clearInterval(FS_HARDLOCK_TIMER);
+              if (hardlockEl) hardlockEl.classList.add('hidden');
+              triggerCheatViolation('KELUAR DARI LAYAR PENUH (> 5 DETIK)');
+            }
+          }, 1000);
         });
       });
 
+      // 4. Deteksi Pindah Tab / Home / Spotlight / Mati Layar
       document.addEventListener('visibilitychange', () => {
         if (!document.hidden && APP_STATE.exam.active) {
           setPrivacyCurtain(false);
@@ -3024,28 +3166,44 @@
         }
       });
 
+      // 5. Deteksi Kehilangan Fokus (Toleransi 1.5 dtk khusus iPad jika hanya tersenggol address bar)
       window.addEventListener('blur', () => {
         if (!APP_STATE.exam.active || APP_STATE.exam.submitting) return;
         setPrivacyCurtain(true);
+        const graceMs = IS_IPAD_OR_IOS ? 1500 : 120;
         setTimeout(() => {
           if (!APP_STATE.exam.active || APP_STATE.exam.submitting) return;
+          if (document.hasFocus() && !document.hidden) {
+            setPrivacyCurtain(false);
+            return;
+          }
           const idleSec = Math.round((Date.now() - EXAM_LAST_TOUCH_TS) / 1000);
           const kategori = idleSec >= 120
             ? `TERTIDUR / LAYAR MATI SENDIRI (Diam ${idleSec} dtk)`
-            : `COBA SCREENSHOT LAYAR / BUKA APLIKASI MELAYANG`;
+            : `COBA SCREENSHOT LAYAR / BUKA PENCARIAN & APLIKASI MELAYANG`;
           triggerCheatViolation(kategori);
-        }, 120);
+        }, graceMs);
       });
 
-      window.addEventListener('resize', () => {
+      // 6. Deteksi Split Screen & Pinch-Zoom via VisualViewport
+      const checkViewportTampering = () => {
         if (!APP_STATE.exam.active || APP_STATE.exam.submitting) return;
-        const screenW = window.screen.availWidth || window.innerWidth;
-        const widthRatio = window.innerWidth / screenW;
-        const minAllowedRatio = IS_IPAD_OR_IOS ? 0.62 : 0.72;
-        if (widthRatio < minAllowedRatio) {
-          triggerCheatViolation(`SPLIT SCREEN / LAYAR DIBAGI (${Math.round(widthRatio * 100)}%)`);
+        if (window.visualViewport && window.visualViewport.scale && Math.abs(window.visualViewport.scale - 1) > 0.08) {
+          triggerCheatViolation(`COBA ZOOM IN / ZOOM OUT LAYAR (${Math.round(window.visualViewport.scale * 100)}%)`);
+          return;
         }
-      });
+        const screenW = window.screen.availWidth || window.innerWidth;
+        const curW = window.visualViewport ? window.visualViewport.width : window.innerWidth;
+        const widthRatio = curW / screenW;
+        const minAllowedRatio = IS_IPAD_OR_IOS ? 0.62 : 0.75;
+        if (widthRatio < minAllowedRatio) {
+          triggerCheatViolation(`SPLIT SCREEN / LAYAR DISUSUTKAN (${Math.round(widthRatio * 100)}%)`);
+        }
+      };
+      window.addEventListener('resize', checkViewportTampering);
+      if (window.visualViewport) {
+        window.visualViewport.addEventListener('resize', checkViewportTampering);
+      }
 
       window.addEventListener('online', () => {
         if (APP_STATE.exam.active) persistExamProgress(true);
@@ -3114,14 +3272,8 @@
     }
 
     /* =======================================================================
-     * 5. TIMER & NAVIGASI SOAL SISWA (4 JENIS SOAL INTERAKTIF)
+     * 5. DETEKSI IDLE (DIAM > 2 MENIT) & TIMER UJIAN
      * ======================================================================= */
-    let EXAM_IDLE_WARNING_OPEN = false;
-    let EXAM_IDLE_COUNTDOWN_INTERVAL = null;
-    let EXAM_IDLE_SECONDS_LEFT = 20;
-    const IDLE_TRIGGER_LIMIT_SEC = 120; // 2 menit diam memicu peringatan
-    const IDLE_FINAL_EXEMPT_SEC = 120;  // Nonaktif di 2 menit terakhir ujian
-
     function checkStudentIdleActivity() {
       if (!APP_STATE.exam.active || APP_STATE.exam.submitting) return;
       if (APP_STATE.exam.durationSeconds <= IDLE_FINAL_EXEMPT_SEC) return;
@@ -4536,15 +4688,36 @@
       tbody.innerHTML = list.map(s => {
         const isAktif = s.status === 'Aktif';
         const nextStatus = isAktif ? 'Tidak Aktif' : 'Aktif';
+
+        let progresHtml = '<span class="text-[11px] text-slate-400 font-medium">Belum Mulai</span>';
+        if (s.progresSesi && s.progresSesi.total > 0) {
+          const pct = Math.min(100, Math.round((s.progresSesi.answered / s.progresSesi.total) * 100));
+          progresHtml = `
+            <div class="w-32 space-y-1">
+              <div class="flex justify-between text-[11px] font-extrabold text-blue-800">
+                <span>${s.progresSesi.answered}/${s.progresSesi.total} Soal</span>
+                <span>${pct}%</span>
+              </div>
+              <div class="w-full h-2 bg-slate-200 rounded-full overflow-hidden">
+                <div class="h-full bg-blue-600 rounded-full transition-all" style="width:${pct}%"></div>
+              </div>
+              <div class="text-[10px] text-slate-500 font-semibold">Sedang Mengerjakan (${s.progresSesi.kodeSoal})</div>
+            </div>
+          `;
+        } else if (s.riwayatSelesai && s.riwayatSelesai.length > 0) {
+          progresHtml = `<span class="inline-flex items-center gap-1 px-2.5 py-1 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-lg text-[11px] font-bold"><i class="fas fa-check-circle"></i> Selesai (${s.riwayatSelesai[s.riwayatSelesai.length - 1]})</span>`;
+        }
+
         const ketPelanggaran = s.keteranganPelanggaran
-          ? `<div class="mt-1 text-[11px] text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-2 py-1 max-w-xs">${s.keteranganPelanggaran}</div>`
+          ? `<div class="mt-1.5 text-[11px] text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-2.5 py-1.5 max-w-xs leading-snug font-medium">${s.keteranganPelanggaran}</div>`
           : '';
+
         return `
           <tr class="hover:bg-slate-50">
             <td class="py-3 px-4 font-mono font-bold text-slate-800">${s.nisn}</td>
             <td class="py-3 px-4 font-semibold text-slate-900">${s.nama}</td>
-            <td class="py-3 px-4">${s.kelas}</td>
-            <td class="py-3 px-4">${s.ruang}</td>
+            <td class="py-3 px-4">${s.kelas} / ${s.ruang}</td>
+            <td class="py-3 px-4">${progresHtml}</td>
             <td class="py-3 px-4">
               <button type="button" onclick="toggleSiswaStatus(${s.actualRow}, '${nextStatus}')"
                       class="px-2.5 py-1 rounded-full text-xs font-extrabold ${isAktif ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-700'}">
@@ -4554,10 +4727,10 @@
             </td>
             <td class="py-3 px-4 text-right space-x-1">
               ${isAdmin ? `
-                <button type="button" onclick="editSiswaModal(${s.actualRow})" class="px-2.5 py-1 bg-amber-100 text-amber-900 rounded-lg text-xs font-bold">
+                <button type="button" onclick="editSiswaModal(${s.actualRow})" class="px-2.5 py-1 bg-amber-100 hover:bg-amber-200 text-amber-900 rounded-lg text-xs font-bold">
                   <i class="fas fa-edit"></i>
                 </button>
-                <button type="button" onclick="deleteSiswaRow(${s.actualRow})" class="px-2.5 py-1 bg-rose-100 text-rose-700 rounded-lg text-xs font-bold">
+                <button type="button" onclick="deleteSiswaRow(${s.actualRow})" class="px-2.5 py-1 bg-rose-100 hover:bg-rose-200 text-rose-700 rounded-lg text-xs font-bold">
                   <i class="fas fa-trash"></i>
                 </button>
               ` : `
