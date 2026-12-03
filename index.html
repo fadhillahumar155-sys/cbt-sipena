@@ -334,10 +334,6 @@
           class="px-2.5 py-1 bg-indigo-50 text-indigo-700 border border-indigo-200 font-semibold text-xs rounded-lg">
           Pilihan Ganda
         </span>
-        <span id="exam-sync-badge"
-          class="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-lg text-xs font-medium">
-          <i class="fas fa-cloud-check"></i> Tersimpan Otomatis
-        </span>
       </div>
 
       <div class="flex items-center gap-2 sm:gap-3">
@@ -1481,8 +1477,8 @@
   <!-- ===================================================================== -->
   <script>
     /* =======================================================================
-     * 0. KONFIGURASI & ADAPTER SUPABASE
-     * ======================================================================= */
+- 0. KONFIGURASI & ADAPTER SUPABASE
+- ======================================================================= */
     const SUPABASE_CONFIG = {
       URL: 'https://ljkbzxczfwtbvhkjziwq.supabase.co',
       ANON_KEY: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imxqa2J6eGN6Znd0YnZoa2p6aXdxIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU5Nzk5ODcsImV4cCI6MjExMTU1NTk4N30.67eZDhO18flcJBaOOTG4XlqIotfdsIEsUVpFOf223lg'
@@ -1700,56 +1696,12 @@
           }
         }
 
-        const savedProgress = nisn ? await SUPABASE_HANDLERS.getExamProgress(nisn, pkg.kode_soal) : null;
-
         return {
           success: true,
           kodeSoal: pkg.kode_soal,
           isRandom: pkg.acak_soal || 'Ya',
           durationMinutes: Number(pkg.waktu_menit) || 60,
-          questions,
-          savedProgress
-        };
-      },
-
-      async saveExamProgress(nisn, packageCode, payload) {
-        if (!nisn || !packageCode || !payload) return { success: false };
-        ensureSupabaseReady();
-        const row = {
-          no_peserta: String(nisn).trim(),
-          kode_soal: String(packageCode).trim(),
-          urutan_soal_json: payload.questionOrder || [],
-          current_index: Number(payload.currentIndex) || 0,
-          jawaban_json: payload.answers || {},
-          ragu_json: payload.ragu || {},
-          sisa_detik: Number(payload.durationSeconds) || 0,
-          updated_at: new Date().toISOString()
-        };
-        const { error } = await sbClient
-          .from('sesi_ujian')
-          .upsert(row, { onConflict: 'no_peserta,kode_soal' });
-        if (error) console.warn('Auto-save warning:', error.message);
-        return { success: true };
-      },
-
-      async getExamProgress(nisn, packageCode) {
-        if (!nisn || !packageCode) return null;
-        ensureSupabaseReady();
-        const { data } = await sbClient
-          .from('sesi_ujian')
-          .select('*')
-          .eq('no_peserta', String(nisn).trim())
-          .eq('kode_soal', String(packageCode).trim())
-          .limit(1);
-
-        if (!data || !data.length) return null;
-        const r = data[0];
-        return {
-          questionOrder: r.urutan_soal_json || [],
-          currentIndex: Number(r.current_index) || 0,
-          answers: r.jawaban_json || {},
-          ragu: r.ragu_json || {},
-          durationSeconds: Number(r.sisa_detik) || 0
+          questions
         };
       },
 
@@ -1854,12 +1806,6 @@
         });
 
         if (insErr) throw insErr;
-
-        await sbClient
-          .from('sesi_ujian')
-          .delete()
-          .eq('no_peserta', cleanNisn)
-          .eq('kode_soal', cleanKode);
 
         return {
           success: true,
@@ -2116,46 +2062,11 @@
 
       async getStudentsAdmin() {
         ensureSupabaseReady();
-        const [resSiswa, resSesi, resNilai, resPkg] = await Promise.all([
+        const [resSiswa, resNilai] = await Promise.all([
           sbClient.from('siswa').select('*').order('id', { ascending: true }).range(0, 4999),
-          sbClient.from('sesi_ujian').select('no_peserta, kode_soal, current_index, jawaban_json, urutan_soal_json, updated_at').range(0, 4999),
-          sbClient.from('nilai').select('id, no_peserta, mata_pelajaran, waktu_selesai').order('id', { ascending: true }).range(0, 9999),
-          sbClient.from('paket_soal').select('kode_soal, mata_pelajaran').range(0, 999)
+          sbClient.from('nilai').select('id, no_peserta, mata_pelajaran, waktu_selesai').order('id', { ascending: true }).range(0, 9999)
         ]);
         if (resSiswa.error) throw resSiswa.error;
-
-        const kodeToMapel = {};
-        (resPkg.data || []).forEach(p => {
-          kodeToMapel[String(p.kode_soal).trim()] = p.mata_pelajaran;
-        });
-
-        const sesiMap = {};
-        const nowMs = Date.now();
-        (resSesi.data || []).forEach(s => {
-          const k = String(s.kode_soal).trim();
-          const ansObj = s.jawaban_json || {};
-          const answered = Object.keys(ansObj).filter(key => {
-            const v = ansObj[key];
-            if (v === null || v === undefined || v === '') return false;
-            if (Array.isArray(v)) return v.length > 0;
-            if (typeof v === 'object') return Object.keys(v).length > 0;
-            return true;
-          }).length;
-          const total = Array.isArray(s.urutan_soal_json) ? s.urutan_soal_json.length : 0;
-          const currentNo = (Number(s.current_index) || 0) + 1;
-          const updatedMs = s.updated_at ? new Date(s.updated_at).getTime() : nowMs;
-          const isStale = (nowMs - updatedMs) > (3 * 60 * 60 * 1000);
-
-          sesiMap[String(s.no_peserta).trim()] = {
-            kodeSoal: k,
-            mapel: kodeToMapel[k] || k,
-            currentNo,
-            answered,
-            total,
-            isStale,
-            updatedAt: s.updated_at
-          };
-        });
 
         const lastFinishMap = {};
         (resNilai.data || []).forEach(n => {
@@ -2186,7 +2097,6 @@
             violationLogs,
             activationCount: activationLogs.length,
             lastActivationLog: activationLogs.length ? activationLogs[activationLogs.length - 1] : '',
-            sesiAktif: sesiMap[cleanNisn] || null,
             terakhirSelesai: lastFinishMap[cleanNisn] || null
           };
         });
@@ -2254,25 +2164,6 @@
 
           const actEntry = `[AKTIFKAN KE-${prevActCount + 1} • Pukul ${nowStr}] Oleh: ${staffLabel}`;
           updatePayload.keterangan_pelanggaran = prevNote ? `${prevNote} | ${actEntry}` : actEntry;
-        } else if (newStatus === 'Tidak Aktif' && stRow.no_peserta) {
-          const cleanNisn = String(stRow.no_peserta).trim();
-          const { data: sesiList } = await sbClient
-            .from('sesi_ujian')
-            .select('*')
-            .eq('no_peserta', cleanNisn)
-            .limit(1);
-
-          if (sesiList && sesiList.length > 0) {
-            const s = sesiList[0];
-            await SUPABASE_HANDLERS.forceSubmitOrDisqualifySession(
-              cleanNisn,
-              s.kode_soal,
-              true,
-              'Dinonaktifkan paksa oleh Pengawas / Proktor',
-              staffInfo
-            );
-            return { success: true, autoZeroed: true };
-          }
         }
 
         const { error } = await sbClient.from('siswa').update(updatePayload).eq('id', rowId);
@@ -2280,20 +2171,18 @@
         return { success: true };
       },
 
-      async forceSubmitOrDisqualifySession(nisn, kodeSoal, isDisqualified = false, manualReason = '', staffInfo = null) {
+      async forceSubmitOrDisqualifySession(nisn, kodeSoal, isDisqualified = false, manualReason = '', staffInfo = null, localSnapshot = null) {
         ensureSupabaseReady();
         const cleanNisn = String(nisn).trim();
         const cleanKode = String(kodeSoal).trim();
 
-        const [resSiswa, resPkg, resSesi] = await Promise.all([
+        const [resSiswa, resPkg] = await Promise.all([
           sbClient.from('siswa').select('*').eq('no_peserta', cleanNisn).limit(1),
-          sbClient.from('paket_soal').select('*').eq('kode_soal', cleanKode).limit(1),
-          sbClient.from('sesi_ujian').select('*').eq('no_peserta', cleanNisn).eq('kode_soal', cleanKode).limit(1)
+          sbClient.from('paket_soal').select('*').eq('kode_soal', cleanKode).limit(1)
         ]);
 
         const st = (resSiswa.data && resSiswa.data[0]) || { nama_lengkap: '-', kelas: '-', ruang: '-', keterangan_pelanggaran: '' };
         const pkg = (resPkg.data && resPkg.data[0]) || { mata_pelajaran: cleanKode };
-        const sesi = (resSesi.data && resSesi.data[0]) || null;
 
         if (isDisqualified) {
           const timestamp = formatWibTimestamp();
@@ -2302,17 +2191,11 @@
 
           let posisiInfo = '';
           let lastAnswersObj = {};
-          if (sesi) {
-            lastAnswersObj = sesi.jawaban_json || {};
-            const totalQ = Array.isArray(sesi.urutan_soal_json) ? sesi.urutan_soal_json.length : 0;
-            const answeredQ = Object.keys(lastAnswersObj).filter(k => {
-              const v = lastAnswersObj[k];
-              if (v === null || v === undefined || v === '') return false;
-              if (Array.isArray(v)) return v.length > 0;
-              if (typeof v === 'object') return Object.keys(v).length > 0;
-              return true;
-            }).length;
-            const lastNo = (Number(sesi.current_index) || 0) + 1;
+          if (localSnapshot) {
+            lastAnswersObj = localSnapshot.answers || {};
+            const totalQ = Number(localSnapshot.totalQuestions) || 0;
+            const answeredQ = Number(localSnapshot.answeredCount) || 0;
+            const lastNo = Number(localSnapshot.currentNo) || 1;
             posisiInfo = totalQ > 0 ? ` • Terhenti di Soal No. ${lastNo} (${answeredQ}/${totalQ} terjawab)` : '';
           }
 
@@ -2346,20 +2229,11 @@
             });
           }
 
-          await sbClient.from('sesi_ujian').delete().eq('no_peserta', cleanNisn).eq('kode_soal', cleanKode);
           return { success: true, mode: 'disqualified' };
         }
 
-        const savedAnswers = sesi ? (sesi.jawaban_json || {}) : {};
+        const savedAnswers = localSnapshot ? (localSnapshot.answers || {}) : {};
         return await SUPABASE_HANDLERS.submitTkaExam(cleanNisn, cleanKode, savedAnswers);
-      },
-
-      async clearStaleExamSessions() {
-        ensureSupabaseReady();
-        const cutoffIso = new Date(Date.now() - (3 * 60 * 60 * 1000)).toISOString();
-        const { error } = await sbClient.from('sesi_ujian').delete().lt('updated_at', cutoffIso);
-        if (error) throw error;
-        return { success: true };
       },
 
       async getTeachersAdmin() {
@@ -2411,7 +2285,11 @@
 
       async getNilaiAdmin() {
         ensureSupabaseReady();
-        const { data, error } = await sbClient.from('nilai').select('*').order('id', { ascending: false }).range(0, 9999);
+        const { data, error } = await sbClient
+          .from('nilai')
+          .select('id, no_peserta, nama_siswa, kelas, ruang, mata_pelajaran, kode_soal, skor, waktu_selesai')
+          .order('id', { ascending: false })
+          .range(0, 1999);
         if (error) throw error;
         return (data || []).map(r => ({
           actualRow: r.id,
@@ -2596,8 +2474,8 @@
     })();
 
     /* =======================================================================
-     * 1. STATE GLOBAL APLIKASI
-     * ======================================================================= */
+- 1. STATE GLOBAL APLIKASI
+- ======================================================================= */
     const APP_STATE = {
       student: null,
       exam: {
@@ -2635,12 +2513,11 @@
     };
 
     /* =======================================================================
-     * 2. INISIALISASI HALAMAN & PEMULIHAN SESI UJIAN (AUTO-RESUME)
-     * ======================================================================= */
+- 2. INISIALISASI HALAMAN
+- ======================================================================= */
     window.addEventListener('DOMContentLoaded', () => {
       bootstrapInitialPageFast();
       setupAntiCheatListeners();
-      tryRestoreLocalExamSession();
     });
 
     function showSystemNotice(message, title = 'Pemberitahuan Sistem', isDanger = false) {
@@ -2780,8 +2657,8 @@
     }
 
     /* =======================================================================
-     * 3. LOGIN PESERTA, KONFIRMASI TOKEN & AUTO-SAVE / AUTO-RESUME
-     * ======================================================================= */
+- 3. LOGIN PESERTA & KONFIRMASI TOKEN
+- ======================================================================= */
     function handleStudentLogin(e) {
       e.preventDefault();
       const nisn = document.getElementById('login-nisn').value.trim();
@@ -2840,34 +2717,14 @@
             return showSystemNotice(res ? res.message : 'Token tidak valid.', 'Gagal Memulai Ujian', true);
           }
 
-          let orderedQuestions = res.questions || [];
-          let initialIndex = 0;
-          let initialAnswers = {};
-          let initialRagu = {};
-          let remainingSec = (Number(res.durationMinutes) || 60) * 60;
-
-          if (res.savedProgress && Object.keys(res.savedProgress.answers || {}).length > 0) {
-            const sp = res.savedProgress;
-            if (Array.isArray(sp.questionOrder) && sp.questionOrder.length === orderedQuestions.length) {
-              const mapById = {};
-              orderedQuestions.forEach(q => { mapById[q.id] = q; });
-              const reordered = sp.questionOrder.map(id => mapById[id]).filter(Boolean);
-              if (reordered.length === orderedQuestions.length) orderedQuestions = reordered;
-            }
-            initialIndex = Math.min(Math.max(0, Number(sp.currentIndex) || 0), Math.max(0, orderedQuestions.length - 1));
-            initialAnswers = sp.answers || {};
-            initialRagu = sp.ragu || {};
-            if (Number(sp.durationSeconds) > 0) remainingSec = Number(sp.durationSeconds);
-          }
-
           APP_STATE.exam.active = true;
           APP_STATE.exam.submitting = false;
           APP_STATE.exam.kodeSoal = res.kodeSoal;
-          APP_STATE.exam.questions = orderedQuestions;
-          APP_STATE.exam.currentIndex = initialIndex;
-          APP_STATE.exam.answers = initialAnswers;
-          APP_STATE.exam.ragu = initialRagu;
-          APP_STATE.exam.durationSeconds = remainingSec;
+          APP_STATE.exam.questions = res.questions || [];
+          APP_STATE.exam.currentIndex = 0;
+          APP_STATE.exam.answers = {};
+          APP_STATE.exam.ragu = {};
+          APP_STATE.exam.durationSeconds = (Number(res.durationMinutes) || 60) * 60;
           APP_STATE.exam.initialScreenWidth = window.innerWidth;
 
           switchMainView('view-student-exam');
@@ -2876,7 +2733,6 @@
           startExamTimer();
           renderExamQuestion();
           renderExamNumberGrid();
-          persistExamProgress(true);
         })
         .withFailureHandler(err => {
           btn.disabled = false;
@@ -2886,80 +2742,9 @@
         .validateToken(APP_STATE.student.tingkat, APP_STATE.student.mataPelajaran, token, APP_STATE.student.nisn);
     }
 
-    function persistExamProgress(syncToServer = false) {
-      if (!APP_STATE.exam.active || !APP_STATE.student) return;
-      const snapshot = {
-        student: APP_STATE.student,
-        kodeSoal: APP_STATE.exam.kodeSoal,
-        questions: APP_STATE.exam.questions,
-        questionOrder: APP_STATE.exam.questions.map(q => q.id),
-        currentIndex: APP_STATE.exam.currentIndex,
-        answers: APP_STATE.exam.answers,
-        ragu: APP_STATE.exam.ragu,
-        durationSeconds: APP_STATE.exam.durationSeconds
-      };
-      try {
-        sessionStorage.setItem('SIPENA_ACTIVE_EXAM', JSON.stringify(snapshot));
-      } catch (e) { }
-
-      const syncBadge = document.getElementById('exam-sync-badge');
-      if (syncToServer) {
-        if (!navigator.onLine) {
-          if (syncBadge) {
-            syncBadge.className = 'hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 bg-amber-50 text-amber-700 border border-amber-200 rounded-lg text-xs font-medium';
-            syncBadge.innerHTML = '<i class="fas fa-wifi"></i> Offline (Aman di Perangkat)';
-          }
-          return;
-        }
-        google.script.run
-          .withSuccessHandler(() => {
-            if (syncBadge) {
-              syncBadge.className = 'hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-lg text-xs font-medium';
-              syncBadge.innerHTML = '<i class="fas fa-cloud-check"></i> Tersimpan Otomatis';
-            }
-          })
-          .saveExamProgress(APP_STATE.student.nisn, APP_STATE.exam.kodeSoal, {
-            questionOrder: snapshot.questionOrder,
-            currentIndex: snapshot.currentIndex,
-            answers: snapshot.answers,
-            ragu: snapshot.ragu,
-            durationSeconds: snapshot.durationSeconds
-          });
-      }
-    }
-
-    function tryRestoreLocalExamSession() {
-      try {
-        const raw = sessionStorage.getItem('SIPENA_ACTIVE_EXAM');
-        if (!raw) return;
-        const snap = JSON.parse(raw);
-        if (!snap || !snap.student || !Array.isArray(snap.questions) || !snap.questions.length) return;
-
-        APP_STATE.student = snap.student;
-        APP_STATE.exam.active = true;
-        APP_STATE.exam.submitting = false;
-        APP_STATE.exam.kodeSoal = snap.kodeSoal;
-        APP_STATE.exam.questions = snap.questions;
-        APP_STATE.exam.currentIndex = snap.currentIndex || 0;
-        APP_STATE.exam.answers = snap.answers || {};
-        APP_STATE.exam.ragu = snap.ragu || {};
-        APP_STATE.exam.durationSeconds = snap.durationSeconds || 1800;
-
-        switchMainView('view-student-exam');
-        activateExamWatermarkAndShield();
-        startExamTimer();
-        renderExamQuestion();
-        renderExamNumberGrid();
-      } catch (e) { }
-    }
-
-    function clearLocalExamSession() {
-      try { sessionStorage.removeItem('SIPENA_ACTIVE_EXAM'); } catch (e) { }
-    }
-
     /* =======================================================================
-     * 4. KEAMANAN UJIAN TOTAL (OTOMATIS NILAI 0 SAAT MELANGGAR)
-     * ======================================================================= */
+- 4. KEAMANAN UJIAN TOTAL (OTOMATIS NILAI 0 SAAT MELANGGAR)
+- ======================================================================= */
     let EXAM_DOM_OBSERVER = null;
     const IS_IPAD_OR_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
       (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -3356,10 +3141,6 @@
           triggerCheatViolation('COBA SCREENSHOT 3 JARI DI HP');
         }
       }, { passive: false });
-
-      window.addEventListener('online', () => {
-        if (APP_STATE.exam.active) persistExamProgress(true);
-      });
     }
 
     function triggerCheatViolation(reason) {
@@ -3381,20 +3162,12 @@
       const fullAuditReason = `${reason} [${device}]`;
 
       if (nisn && kodeSoal) {
-        google.script.run
-          .withSuccessHandler(() => {
-            google.script.run.forceSubmitOrDisqualifySession(nisn, kodeSoal, true, fullAuditReason, null);
-          })
-          .withFailureHandler(() => {
-            google.script.run.forceSubmitOrDisqualifySession(nisn, kodeSoal, true, fullAuditReason, null);
-          })
-          .saveExamProgress(nisn, kodeSoal, {
-            questionOrder: qs.map(q => q.id),
-            currentIndex: APP_STATE.exam.currentIndex,
-            answers: APP_STATE.exam.answers,
-            ragu: APP_STATE.exam.ragu,
-            durationSeconds: APP_STATE.exam.durationSeconds
-          });
+        google.script.run.forceSubmitOrDisqualifySession(nisn, kodeSoal, true, fullAuditReason, null, {
+          answers: APP_STATE.exam.answers,
+          currentNo,
+          answeredCount,
+          totalQuestions: totalNo
+        });
       } else if (nisn) {
         google.script.run.recordWarningAndCheckStatus(nisn, fullAuditReason);
       }
@@ -3403,7 +3176,6 @@
       clearInterval(APP_STATE.exam.timerInterval);
       stopWakeLockKeepAliveLoop();
       hideExamWatermarkAndCurtain();
-      clearLocalExamSession();
 
       try {
         if (isFullscreenActive() && document.exitFullscreen) {
@@ -3427,8 +3199,8 @@
     }
 
     /* =======================================================================
-     * 5. TIMER & NAVIGASI SOAL SISWA (4 JENIS SOAL INTERAKTIF)
-     * ======================================================================= */
+- 5. TIMER & NAVIGASI SOAL SISWA (4 JENIS SOAL INTERAKTIF)
+- ======================================================================= */
     function startExamTimer() {
       clearInterval(APP_STATE.exam.timerInterval);
       updateTimerDisplay();
@@ -3436,9 +3208,6 @@
         if (!APP_STATE.exam.active) return;
         APP_STATE.exam.durationSeconds--;
         updateTimerDisplay();
-        if (APP_STATE.exam.durationSeconds % 15 === 0) {
-          persistExamProgress(true);
-        }
         if (APP_STATE.exam.durationSeconds <= 0) {
           clearInterval(APP_STATE.exam.timerInterval);
           submitExamNow(true);
@@ -3467,7 +3236,6 @@
         APP_STATE.exam.currentIndex = next;
         renderExamQuestion();
         renderExamNumberGrid();
-        persistExamProgress(false);
       }
     }
 
@@ -3476,7 +3244,6 @@
         APP_STATE.exam.currentIndex = idx;
         renderExamQuestion();
         renderExamNumberGrid();
-        persistExamProgress(false);
       }
     }
 
@@ -3485,7 +3252,6 @@
       if (!q) return;
       APP_STATE.exam.ragu[q.id] = !APP_STATE.exam.ragu[q.id];
       renderExamNumberGrid();
-      persistExamProgress(true);
     }
 
     function isQuestionAnswered(q) {
@@ -3690,7 +3456,6 @@
       APP_STATE.exam.answers[qId] = letter;
       renderExamQuestion();
       renderExamNumberGrid();
-      persistExamProgress(true);
     }
 
     function toggleMcmaAnswer(qId, letter) {
@@ -3701,7 +3466,6 @@
       APP_STATE.exam.answers[qId] = cur;
       renderExamQuestion();
       renderExamNumberGrid();
-      persistExamProgress(true);
     }
 
     function selectKategoriAnswer(qId, stIdx, val) {
@@ -3711,7 +3475,6 @@
       APP_STATE.exam.answers[qId][stIdx] = val;
       renderExamQuestion();
       renderExamNumberGrid();
-      persistExamProgress(true);
     }
 
     let ACTIVE_DRAG_MATCH = null;
@@ -3759,7 +3522,6 @@
       APP_STATE.exam.answers[qId][lIdx] = val;
       renderExamQuestion();
       renderExamNumberGrid();
-      persistExamProgress(true);
     }
 
     function clearMatchSlot(e, qId, lIdx) {
@@ -3768,13 +3530,12 @@
         delete APP_STATE.exam.answers[qId][lIdx];
         renderExamQuestion();
         renderExamNumberGrid();
-        persistExamProgress(true);
       }
     }
 
     /* =======================================================================
-     * 6. KONFIRMASI & PENGIRIMAN JAWABAN UJIAN (AUTO-SUBMIT SAAT WAKTU HABIS)
-     * ======================================================================= */
+- 6. KONFIRMASI & PENGIRIMAN JAWABAN UJIAN (AUTO-SUBMIT SAAT WAKTU HABIS)
+- ======================================================================= */
     function openConfirmFinishModal() {
       const qs = APP_STATE.exam.questions || [];
       let answered = 0;
@@ -3817,7 +3578,6 @@
           clearInterval(APP_STATE.exam.timerInterval);
           stopWakeLockKeepAliveLoop();
           hideExamWatermarkAndCurtain();
-          clearLocalExamSession();
 
           if (btnConfirm) {
             btnConfirm.disabled = false;
@@ -3859,7 +3619,6 @@
       APP_STATE.exam.answers = {};
       APP_STATE.exam.ragu = {};
       hideExamWatermarkAndCurtain();
-      clearLocalExamSession();
       document.getElementById('form-student-login').reset();
       document.getElementById('input-exam-token').value = '';
       switchMainView('view-student-login');
@@ -4786,29 +4545,7 @@
         const nextStatus = isAktif ? 'Tidak Aktif' : 'Aktif';
 
         let statusUjianHtml = '<span class="text-[11px] text-slate-400 font-medium">Belum Mulai</span>';
-        if (s.sesiAktif) {
-          const posisiText = s.sesiAktif.total > 0
-            ? `Posisi Soal No. ${s.sesiAktif.currentNo} • ${s.sesiAktif.answered}/${s.sesiAktif.total} terisi`
-            : '';
-          const staleBadge = s.sesiAktif.isStale
-            ? '<span class="ml-1 px-1.5 py-0.5 bg-rose-100 text-rose-700 rounded text-[9px] font-extrabold">Sesi Lama</span>'
-            : '';
-          statusUjianHtml = `
-            <div class="space-y-1">
-              <span class="inline-flex items-center gap-1 px-2.5 py-1 bg-amber-50 text-amber-800 border border-amber-200 rounded-lg text-[11px] font-bold">
-                <i class="fas fa-pen"></i> Sedang Ujian (${s.sesiAktif.mapel}) ${staleBadge}
-              </span>
-              ${posisiText ? `<p class="text-[10px] font-semibold text-slate-600">${posisiText}</p>` : ''}
-              <div>
-                <button type="button"
-                  onclick="openProctorActionModal('${s.nisn}', '${s.nama.replace(/'/g, "\\'")}', '${s.sesiAktif.kodeSoal}', '${posisiText || s.sesiAktif.mapel}')"
-                  class="px-2 py-0.5 bg-slate-800 hover:bg-slate-900 text-white rounded text-[10px] font-bold">
-                  <i class="fas fa-gavel mr-1"></i> Tindakan / Nilai 0
-                </button>
-              </div>
-            </div>
-          `;
-        } else if (s.terakhirSelesai) {
+        if (s.terakhirSelesai) {
           statusUjianHtml = `
             <div class="space-y-0.5 text-[11px]">
               <span class="inline-flex items-center gap-1 px-2.5 py-0.5 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-lg font-extrabold">
@@ -4900,7 +4637,7 @@
             : 'Jawaban terakhir peserta berhasil ditarik, dihitung, dan masuk ke Rekap Nilai.',
           'Tindakan Berhasil'
         );
-      }).forceSubmitOrDisqualifySession(nisn, kodeSoal, isDisqualified, reason, staffInfo);
+      }).forceSubmitOrDisqualifySession(nisn, kodeSoal, isDisqualified, reason, staffInfo, null);
     }
 
     function openSiswaModal() {
