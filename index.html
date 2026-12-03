@@ -1606,7 +1606,16 @@
 
         const st = students[0];
 
-        // Cek apakah sudah pernah mengirim jawaban resmi (kecuali catatan diskualifikasi anti-cheat lama)
+        // Tolak login jika akun sedang berstatus Tidak Aktif (terkunci karena pindah tab / keluar paksa)
+        if (String(st.status || 'Aktif').trim() === 'Tidak Aktif') {
+          const detailKet = st.keterangan_pelanggaran ? '<br/><strong>Catatan:</strong> ' + st.keterangan_pelanggaran : '';
+          return {
+            success: false,
+            message: 'Akun ujian Anda DINONAKTIFKAN karena terdeteksi keluar aplikasi / beralih tab.' + detailKet + '<br/><br/>Silakan lapor ke Proktor atau Pengawas Ruang untuk mengaktifkan kembali.'
+          };
+        }
+
+        // Cek apakah sudah pernah mengirim jawaban resmi (abaikan catatan diskualifikasi lama)
         const { data: existingNilai } = await sbClient
           .from('nilai')
           .select('id, waktu_selesai')
@@ -1704,6 +1713,37 @@
         };
       },
 
+      async lockStudentAccountOnly(nisn, reasonDetail) {
+        if (!nisn) return { success: false };
+        ensureSupabaseReady();
+        const cleanNisn = String(nisn).trim();
+        const nowStr = new Date().toLocaleTimeString('id-ID');
+
+        const { data: prevData } = await sbClient
+          .from('siswa')
+          .select('keterangan_pelanggaran')
+          .eq('no_peserta', cleanNisn)
+          .limit(1);
+
+        const prevNote = (prevData && prevData[0] && prevData[0].keterangan_pelanggaran)
+          ? String(prevData[0].keterangan_pelanggaran).trim()
+          : '';
+
+        const countViolations = prevNote
+          ? prevNote.split(' | ').filter(entry => !entry.startsWith('[AKTIFKAN KE-')).length
+          : 0;
+
+        const newEntry = `[#${countViolations + 1} Pukul ${nowStr}] ${reasonDetail}`;
+        const combinedNote = prevNote ? `${prevNote} | ${newEntry}` : newEntry;
+
+        await sbClient
+          .from('siswa')
+          .update({ status: 'Tidak Aktif', keterangan_pelanggaran: combinedNote })
+          .eq('no_peserta', cleanNisn);
+
+        return { success: true };
+      },
+
       async submitTkaExam(nisn, packageCode, studentAnswers) {
         ensureSupabaseReady();
         const cleanNisn = String(nisn).trim();
@@ -1723,7 +1763,7 @@
         const maxPoints = items.length || 1;
 
         items.forEach(item => {
-          const ans = studentAnswers ? studentAnswers[item.id] : null;
+          const ans = studentAnswers ? (studentAnswers[item.id] ?? studentAnswers[String(item.id)]) : null;
           if (ans === undefined || ans === null || ans === '') return;
           if (Array.isArray(ans) && ans.length === 0) return;
           if (typeof ans === 'object' && !Array.isArray(ans) && Object.keys(ans).length === 0) return;
@@ -1749,7 +1789,7 @@
             if (keys.length > 0 && typeof ans === 'object') {
               let correctSub = 0;
               keys.forEach(k => {
-                if (String(ans[k] || '').trim().toLowerCase() === String(keyObj[k] || '').trim().toLowerCase()) {
+                if (String(ans[k] ?? ans[String(k)] ?? '').trim().toLowerCase() === String(keyObj[k] || '').trim().toLowerCase()) {
                   correctSub++;
                 }
               });
@@ -1761,7 +1801,7 @@
         const finalScore = Math.round((totalPoints / maxPoints) * 100 * 100) / 100;
         const timestamp = formatWibTimestamp();
 
-        // Bersihkan entri diskualifikasi lama jika ada sebelum menyimpan nilai sah
+        // Bersihkan entri nilai lama untuk mapel yang sama sebelum menyimpan nilai sah
         await sbClient
           .from('nilai')
           .delete()
@@ -2396,7 +2436,8 @@
         timerInterval: null,
         wakeLock: null,
         wakeLockKeepAliveInterval: null,
-        noSleepVideoEl: null
+        noSleepVideoEl: null,
+        autoRetryCount: 0
       },
       staff: null,
       adminData: {
@@ -2418,11 +2459,11 @@
     };
 
     /* =======================================================================
-     * 2. INISIALISASI HALAMAN & AUTO-RESUME LOKAL (TANPA NARIK SERVER)
+     * 2. INISIALISASI HALAMAN, PEMANTAU PINDAH TAB & SIMPAN LOKAL
      * ======================================================================= */
     window.addEventListener('DOMContentLoaded', () => {
       bootstrapInitialPageFast();
-      tryRestoreLocalExamSession();
+      setupExitAndSwitchMonitor();
     });
 
     function getLocalExamStorageKey(nisn, mapel) {
@@ -2460,37 +2501,79 @@
       } catch (e) { }
     }
 
-    function tryRestoreLocalExamSession() {
+    function lockAccountOnAppCloseKeepalive(nisn, reason) {
+      if (!nisn || !SUPABASE_CONFIG.URL || !SUPABASE_CONFIG.ANON_KEY) return;
+      const nowStr = new Date().toLocaleTimeString('id-ID');
+      const note = `[Pukul ${nowStr}] ${reason}`;
+      const url = `${SUPABASE_CONFIG.URL}/rest/v1/siswa?no_peserta=eq.${encodeURIComponent(String(nisn).trim())}`;
       try {
-        const lastKey = localStorage.getItem('SIPENA_LAST_ACTIVE_SESSION_KEY');
-        if (!lastKey) return;
-        const raw = localStorage.getItem(lastKey);
-        if (!raw) return;
-        const snap = JSON.parse(raw);
-        if (!snap || !snap.student || !Array.isArray(snap.questions) || !snap.questions.length) return;
-
-        // Batas maksimal pemulihan lokal 4 jam
-        if (snap.savedAt && (Date.now() - snap.savedAt) > 4 * 3600 * 1000) {
-          localStorage.removeItem(lastKey);
-          return;
-        }
-
-        APP_STATE.student = snap.student;
-        APP_STATE.exam.active = true;
-        APP_STATE.exam.submitting = false;
-        APP_STATE.exam.kodeSoal = snap.kodeSoal;
-        APP_STATE.exam.questions = snap.questions;
-        APP_STATE.exam.currentIndex = snap.currentIndex || 0;
-        APP_STATE.exam.answers = snap.answers || {};
-        APP_STATE.exam.ragu = snap.ragu || {};
-        APP_STATE.exam.durationSeconds = Number(snap.durationSeconds) > 0 ? Number(snap.durationSeconds) : 1800;
-
-        switchMainView('view-student-exam');
-        activateExamWatermark();
-        startExamTimer();
-        renderExamQuestion();
-        renderExamNumberGrid();
+        fetch(url, {
+          method: 'PATCH',
+          keepalive: true,
+          headers: {
+            'Content-Type': 'application/json',
+            'apikey': SUPABASE_CONFIG.ANON_KEY,
+            'Authorization': `Bearer ${SUPABASE_CONFIG.ANON_KEY}`,
+            'Prefer': 'return=minimal'
+          },
+          body: JSON.stringify({
+            status: 'Tidak Aktif',
+            keterangan_pelanggaran: note
+          })
+        });
       } catch (e) { }
+    }
+
+    function triggerAccountLockOnly(reason) {
+      if (!APP_STATE.exam.active || APP_STATE.exam.submitting) return;
+
+      const nisn = APP_STATE.student ? APP_STATE.student.nisn : '';
+      const nama = APP_STATE.student ? APP_STATE.student.nama : 'Peserta';
+      const currentNo = (APP_STATE.exam.currentIndex || 0) + 1;
+      const fullReason = `${reason} (Saat di Soal No. ${currentNo})`;
+
+      // Simpan jawaban terakhir di perangkat agar tidak hilang setelah diaktifkan lagi
+      saveExamProgressLocalOnly();
+
+      // Hanya nonaktifkan akun di tabel siswa (TIDAK menyentuh tabel nilai / tidak jadi 0)
+      if (nisn) {
+        google.script.run.lockStudentAccountOnly(nisn, fullReason);
+      }
+
+      APP_STATE.exam.active = false;
+      clearInterval(APP_STATE.exam.timerInterval);
+      stopWakeLockKeepAliveLoop();
+      hideExamWatermark();
+
+      switchMainView('view-student-login');
+      showSystemNotice(
+        `Akun <strong>${nama} (${nisn})</strong> dinonaktifkan otomatis karena terdeteksi: <strong>${fullReason}</strong>.<br/><br/>Jawaban terakhir Anda tetap tersimpan di perangkat ini. Silakan lapor ke Pengawas / Proktor untuk mengaktifkan kembali.`,
+        'Akun Dinonaktifkan',
+        true
+      );
+    }
+
+    function setupExitAndSwitchMonitor() {
+      // Deteksi otomatis saat siswa beralih tab, minimize, atau pindah aplikasi
+      document.addEventListener('visibilitychange', () => {
+        if (APP_STATE.exam.active && !APP_STATE.exam.submitting && document.hidden) {
+          triggerAccountLockOnly('Beralih Tab / Meninggalkan Halaman Ujian');
+        }
+      });
+
+      // Deteksi saat siswa menutup paksa aplikasi (termasuk keluar pakai PIN 1945)
+      const onForceClose = () => {
+        if (APP_STATE.exam.active && !APP_STATE.exam.submitting && APP_STATE.student) {
+          saveExamProgressLocalOnly();
+          const currentNo = (APP_STATE.exam.currentIndex || 0) + 1;
+          lockAccountOnAppCloseKeepalive(
+            APP_STATE.student.nisn,
+            `Keluar Paksa / Tutup Aplikasi (Saat di Soal No. ${currentNo})`
+          );
+        }
+      };
+      window.addEventListener('pagehide', onForceClose);
+      window.addEventListener('beforeunload', onForceClose);
     }
 
     function showSystemNotice(message, title = 'Pemberitahuan Sistem', isDanger = false) {
@@ -2639,33 +2722,6 @@
       const kelas = document.getElementById('login-kelas').value;
       const mapel = document.getElementById('login-mapel').value;
 
-      // Cek apakah ada sesi lokal yang belum selesai untuk NISN & Mapel ini
-      try {
-        const localKey = getLocalExamStorageKey(nisn, mapel);
-        const rawLocal = localStorage.getItem(localKey);
-        if (rawLocal) {
-          const snap = JSON.parse(rawLocal);
-          if (snap && snap.student && Array.isArray(snap.questions) && snap.questions.length > 0) {
-            APP_STATE.student = snap.student;
-            APP_STATE.exam.active = true;
-            APP_STATE.exam.submitting = false;
-            APP_STATE.exam.kodeSoal = snap.kodeSoal;
-            APP_STATE.exam.questions = snap.questions;
-            APP_STATE.exam.currentIndex = snap.currentIndex || 0;
-            APP_STATE.exam.answers = snap.answers || {};
-            APP_STATE.exam.ragu = snap.ragu || {};
-            APP_STATE.exam.durationSeconds = Number(snap.durationSeconds) > 0 ? Number(snap.durationSeconds) : 1800;
-
-            switchMainView('view-student-exam');
-            activateExamWatermark();
-            startExamTimer();
-            renderExamQuestion();
-            renderExamNumberGrid();
-            return;
-          }
-        }
-      } catch (err) { }
-
       const btn = document.getElementById('btn-student-login');
       btn.disabled = true;
       btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Memverifikasi...';
@@ -2677,6 +2733,34 @@
           if (!res || !res.success) {
             return showSystemNotice(res ? res.message : 'Gagal login peserta.', 'Login Ditolak', true);
           }
+
+          // Jika akun Aktif di server dan ada sisa progres lokal di perangkat ini, langsung lanjutkan
+          try {
+            const localKey = getLocalExamStorageKey(res.data.nisn, res.data.mataPelajaran);
+            const rawLocal = localStorage.getItem(localKey);
+            if (rawLocal) {
+              const snap = JSON.parse(rawLocal);
+              if (snap && Array.isArray(snap.questions) && snap.questions.length > 0) {
+                APP_STATE.student = res.data;
+                APP_STATE.exam.active = true;
+                APP_STATE.exam.submitting = false;
+                APP_STATE.exam.kodeSoal = snap.kodeSoal;
+                APP_STATE.exam.questions = snap.questions;
+                APP_STATE.exam.currentIndex = snap.currentIndex || 0;
+                APP_STATE.exam.answers = snap.answers || {};
+                APP_STATE.exam.ragu = snap.ragu || {};
+                APP_STATE.exam.durationSeconds = Number(snap.durationSeconds) > 0 ? Number(snap.durationSeconds) : (res.data.waktuMenit * 60);
+
+                switchMainView('view-student-exam');
+                activateExamWatermark();
+                startExamTimer();
+                renderExamQuestion();
+                renderExamNumberGrid();
+                return;
+              }
+            }
+          } catch (err) { }
+
           APP_STATE.student = res.data;
           document.getElementById('conf-nisn').textContent = res.data.nisn;
           document.getElementById('conf-nama').textContent = res.data.nama;
@@ -2719,6 +2803,7 @@
 
           APP_STATE.exam.active = true;
           APP_STATE.exam.submitting = false;
+          APP_STATE.exam.autoRetryCount = 0;
           APP_STATE.exam.kodeSoal = res.kodeSoal;
           APP_STATE.exam.questions = res.questions || [];
           APP_STATE.exam.currentIndex = 0;
@@ -2743,7 +2828,7 @@
     }
 
     /* =======================================================================
-     * 4. WATERMARK & WAKELOCK LAYAR (TANPA ANTI-CHEAT PEMBLOKIR AKUN)
+     * 4. WATERMARK & WAKELOCK LAYAR
      * ======================================================================= */
     function activateExamWatermark() {
       const wm = document.getElementById('exam-watermark-overlay');
@@ -2833,7 +2918,7 @@
     }
 
     /* =======================================================================
-     * 5. TIMER & NAVIGASI SOAL SISWA (4 JENIS SOAL INTERAKTIF)
+     * 5. TIMER & NAVIGASI SOAL SISWA (AUTO-SUBMIT SAAT WAKTU HABIS)
      * ======================================================================= */
     function startExamTimer() {
       clearInterval(APP_STATE.exam.timerInterval);
@@ -2847,6 +2932,7 @@
         }
         if (APP_STATE.exam.durationSeconds <= 0) {
           clearInterval(APP_STATE.exam.timerInterval);
+          saveExamProgressLocalOnly();
           submitExamNow(true);
         }
       }, 1000);
@@ -3179,7 +3265,7 @@
     }
 
     /* =======================================================================
-     * 6. KONFIRMASI & PENGIRIMAN JAWABAN UJIAN (HANYA SAAT SIMPAN / WAKTU HABIS)
+     * 6. KONFIRMASI & PENGIRIMAN JAWABAN UJIAN (NILAI APA ADANYA SAAT WAKTU HABIS)
      * ======================================================================= */
     function openConfirmFinishModal() {
       const qs = APP_STATE.exam.questions || [];
@@ -3214,12 +3300,25 @@
 
       const nisn = APP_STATE.student ? APP_STATE.student.nisn : '';
       const kodeSoal = APP_STATE.exam.kodeSoal;
-      const answers = APP_STATE.exam.answers;
+
+      // Pastikan jawaban terakhir terbaca penuh (dengan cadangan dari localStorage)
+      let latestAnswers = APP_STATE.exam.answers || {};
+      if (Object.keys(latestAnswers).length === 0 && APP_STATE.student) {
+        try {
+          const localKey = getLocalExamStorageKey(APP_STATE.student.nisn, APP_STATE.student.mataPelajaran);
+          const raw = localStorage.getItem(localKey);
+          if (raw) {
+            const snap = JSON.parse(raw);
+            if (snap && snap.answers) latestAnswers = snap.answers;
+          }
+        } catch (e) { }
+      }
 
       google.script.run
         .withSuccessHandler(res => {
           APP_STATE.exam.active = false;
           APP_STATE.exam.submitting = false;
+          APP_STATE.exam.autoRetryCount = 0;
           clearInterval(APP_STATE.exam.timerInterval);
           stopWakeLockKeepAliveLoop();
           hideExamWatermark();
@@ -3243,6 +3342,11 @@
           document.getElementById('fin-time').textContent = res && res.finishTime ? res.finishTime : new Date().toLocaleString('id-ID');
 
           switchMainView('view-student-finished');
+
+          // Auto-exit khusus iOS Safe Exam Browser setelah 4 detik
+          if (/iPad|iPhone|iPod/.test(navigator.userAgent) && (navigator.userAgent.includes('ExamBroSMAM18-2026') || navigator.userAgent.includes('SEB'))) {
+            setTimeout(() => { window.location.href = 'https://sipena-smam-18.vercel.app/selesai'; }, 4000);
+          }
         })
         .withFailureHandler(err => {
           APP_STATE.exam.submitting = false;
@@ -3251,9 +3355,25 @@
             btnConfirm.innerHTML = '<i class="fas fa-check"></i> Yakin, Kirim';
           }
           document.getElementById('modal-confirm-finish').classList.add('hidden');
-          showSystemNotice('Gagal mengirim jawaban ke server: ' + (err && err.message ? err.message : 'Periksa koneksi internet Anda, lalu klik Selesai Ujian lagi.'), 'Pengiriman Gagal', true);
+
+          // Jika gagal karena jaringan saat waktu habis, coba kirim ulang otomatis agar nilai tetap masuk
+          if (isAutoTimeout && APP_STATE.exam.autoRetryCount < 5) {
+            APP_STATE.exam.autoRetryCount++;
+            setTimeout(() => submitExamNow(true), 3000);
+            showSystemNotice(
+              `Waktu ujian habis. Koneksi sedang tidak stabil, sistem otomatis mencoba mengirim jawaban terakhir Anda (Percobaan ${APP_STATE.exam.autoRetryCount}/5)...`,
+              'Mengirim Jawaban Terakhir...',
+              false
+            );
+          } else {
+            showSystemNotice(
+              'Gagal mengirim jawaban ke server: ' + (err && err.message ? err.message : 'Periksa koneksi internet Anda, lalu klik tombol <strong>SELESAI UJIAN</strong> lagi. Jawaban Anda tetap aman tersimpan di perangkat ini.'),
+              'Pengiriman Tertunda',
+              true
+            );
+          }
         })
-        .submitTkaExam(nisn, kodeSoal, answers);
+        .submitTkaExam(nisn, kodeSoal, latestAnswers);
     }
 
     function resetToHomeLogin() {
@@ -4460,7 +4580,7 @@
         return;
       }
 
-      const isAdmin = APP_STATE.staff && APP_STATE.staff.role === 'admin';
+      const canResetNilai = APP_STATE.staff && (APP_STATE.staff.role === 'admin' || APP_STATE.staff.role === 'proktor');
 
       tbody.innerHTML = list.map(n => `
         <tr class="hover:bg-slate-50">
@@ -4471,7 +4591,7 @@
           <td class="py-3 px-4"><span class="px-3 py-1 bg-emerald-100 text-emerald-900 font-extrabold rounded-xl">${n.score}</span></td>
           <td class="py-3 px-4 text-xs text-slate-500">${n.waktu}</td>
           <td class="py-3 px-4 text-right">
-            ${isAdmin ? `
+            ${canResetNilai ? `
               <button type="button" onclick="deleteNilaiRow(${n.actualRow})" title="Hapus nilai agar siswa bisa ujian ulang"
                       class="px-2.5 py-1 bg-rose-100 hover:bg-rose-200 text-rose-700 rounded-lg text-xs font-bold">
                 <i class="fas fa-trash"></i> Reset
