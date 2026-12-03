@@ -1477,8 +1477,8 @@
   <!-- ===================================================================== -->
   <script>
     /* =======================================================================
-- 0. KONFIGURASI & ADAPTER SUPABASE
-- ======================================================================= */
+     * 0. KONFIGURASI & ADAPTER SUPABASE (HEMAT REQUEST: HANYA SAAT MULAI & KIRIM)
+     * ======================================================================= */
     const SUPABASE_CONFIG = {
       URL: 'https://ljkbzxczfwtbvhkjziwq.supabase.co',
       ANON_KEY: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imxqa2J6eGN6Znd0YnZoa2p6aXdxIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU5Nzk5ODcsImV4cCI6MjExMTU1NTk4N30.67eZDhO18flcJBaOOTG4XlqIotfdsIEsUVpFOf223lg'
@@ -1605,23 +1605,22 @@
         }
 
         const st = students[0];
-        if (String(st.status || 'Aktif').trim() === 'Tidak Aktif') {
-          const detailKet = st.keterangan_pelanggaran ? ' Keterangan: ' + st.keterangan_pelanggaran : '';
-          return {
-            success: false,
-            message: 'Akun ujian Anda DINONAKTIFKAN / DIBLOKIR.' + detailKet + ' Hubungi proktor atau pengawas ruang.'
-          };
-        }
 
+        // Cek apakah sudah pernah mengirim jawaban resmi (kecuali catatan diskualifikasi anti-cheat lama)
         const { data: existingNilai } = await sbClient
           .from('nilai')
-          .select('id')
+          .select('id, waktu_selesai')
           .eq('no_peserta', cleanNisn)
           .eq('mata_pelajaran', cleanMapel)
-          .limit(1);
+          .limit(5);
 
         if (existingNilai && existingNilai.length > 0) {
-          return { success: false, message: 'Anda sudah menyelesaikan ujian untuk mata pelajaran ini.' };
+          const validSubmission = existingNilai.find(
+            row => !String(row.waktu_selesai || '').toUpperCase().includes('DISKUALIFIKASI')
+          );
+          if (validSubmission) {
+            return { success: false, message: 'Anda sudah menyelesaikan ujian untuk mata pelajaran ini.' };
+          }
         }
 
         const { data: pkgs } = await sbClient
@@ -1705,37 +1704,6 @@
         };
       },
 
-      async recordWarningAndCheckStatus(nisn, reasonDetail) {
-        if (!nisn) return { success: false };
-        ensureSupabaseReady();
-        const cleanNisn = String(nisn).trim();
-        const nowStr = new Date().toLocaleTimeString('id-ID');
-
-        const { data: prevData } = await sbClient
-          .from('siswa')
-          .select('keterangan_pelanggaran')
-          .eq('no_peserta', cleanNisn)
-          .limit(1);
-
-        const prevNote = (prevData && prevData[0] && prevData[0].keterangan_pelanggaran)
-          ? String(prevData[0].keterangan_pelanggaran).trim()
-          : '';
-
-        const countViolations = prevNote
-          ? prevNote.split(' | ').filter(entry => !entry.startsWith('[AKTIFKAN KE-')).length
-          : 0;
-        const newEntry = `[#${countViolations + 1} Pukul ${nowStr}] ${reasonDetail ? String(reasonDetail).trim() : 'Pelanggaran keamanan'}`;
-        const combinedNote = prevNote ? `${prevNote} | ${newEntry}` : newEntry;
-
-        const { error } = await sbClient
-          .from('siswa')
-          .update({ status: 'Tidak Aktif', keterangan_pelanggaran: combinedNote })
-          .eq('no_peserta', cleanNisn);
-
-        if (error) return { success: false };
-        return { success: true, status: 'Tidak Aktif', keterangan: combinedNote };
-      },
-
       async submitTkaExam(nisn, packageCode, studentAnswers) {
         ensureSupabaseReady();
         const cleanNisn = String(nisn).trim();
@@ -1792,6 +1760,13 @@
 
         const finalScore = Math.round((totalPoints / maxPoints) * 100 * 100) / 100;
         const timestamp = formatWibTimestamp();
+
+        // Bersihkan entri diskualifikasi lama jika ada sebelum menyimpan nilai sah
+        await sbClient
+          .from('nilai')
+          .delete()
+          .eq('no_peserta', cleanNisn)
+          .eq('mata_pelajaran', pkg.mata_pelajaran);
 
         const { error: insErr } = await sbClient.from('nilai').insert({
           no_peserta: cleanNisn,
@@ -2064,7 +2039,7 @@
         ensureSupabaseReady();
         const [resSiswa, resNilai] = await Promise.all([
           sbClient.from('siswa').select('*').order('id', { ascending: true }).range(0, 4999),
-          sbClient.from('nilai').select('id, no_peserta, mata_pelajaran, waktu_selesai').order('id', { ascending: true }).range(0, 9999)
+          sbClient.from('nilai').select('id, no_peserta, mata_pelajaran, waktu_selesai').order('id', { ascending: true }).range(0, 1999)
         ]);
         if (resSiswa.error) throw resSiswa.error;
 
@@ -2171,71 +2146,6 @@
         return { success: true };
       },
 
-      async forceSubmitOrDisqualifySession(nisn, kodeSoal, isDisqualified = false, manualReason = '', staffInfo = null, localSnapshot = null) {
-        ensureSupabaseReady();
-        const cleanNisn = String(nisn).trim();
-        const cleanKode = String(kodeSoal).trim();
-
-        const [resSiswa, resPkg] = await Promise.all([
-          sbClient.from('siswa').select('*').eq('no_peserta', cleanNisn).limit(1),
-          sbClient.from('paket_soal').select('*').eq('kode_soal', cleanKode).limit(1)
-        ]);
-
-        const st = (resSiswa.data && resSiswa.data[0]) || { nama_lengkap: '-', kelas: '-', ruang: '-', keterangan_pelanggaran: '' };
-        const pkg = (resPkg.data && resPkg.data[0]) || { mata_pelajaran: cleanKode };
-
-        if (isDisqualified) {
-          const timestamp = formatWibTimestamp();
-          const alasanBersih = String(manualReason || 'Pelanggaran tata tertib / menyontek').trim();
-          const staffLabel = staffInfo ? ` oleh ${staffInfo.name}` : '';
-
-          let posisiInfo = '';
-          let lastAnswersObj = {};
-          if (localSnapshot) {
-            lastAnswersObj = localSnapshot.answers || {};
-            const totalQ = Number(localSnapshot.totalQuestions) || 0;
-            const answeredQ = Number(localSnapshot.answeredCount) || 0;
-            const lastNo = Number(localSnapshot.currentNo) || 1;
-            posisiInfo = totalQ > 0 ? ` • Terhenti di Soal No. ${lastNo} (${answeredQ}/${totalQ} terjawab)` : '';
-          }
-
-          const prevNote = String(st.keterangan_pelanggaran || '').trim();
-          const newEntry = `[DISKUALIFIKASI NILAI 0 • ${timestamp}] ${alasanBersih}${posisiInfo}${staffLabel} [Mapel: ${pkg.mata_pelajaran}]`;
-          const combinedNote = prevNote ? `${prevNote} | ${newEntry}` : newEntry;
-
-          await sbClient.from('siswa').update({
-            status: 'Tidak Aktif',
-            keterangan_pelanggaran: combinedNote
-          }).eq('no_peserta', cleanNisn);
-
-          const { data: existingNilai } = await sbClient
-            .from('nilai')
-            .select('id')
-            .eq('no_peserta', cleanNisn)
-            .eq('mata_pelajaran', pkg.mata_pelajaran)
-            .limit(1);
-
-          if (!existingNilai || !existingNilai.length) {
-            await sbClient.from('nilai').insert({
-              no_peserta: cleanNisn,
-              nama_siswa: st.nama_lengkap,
-              kelas: st.kelas,
-              ruang: st.ruang || '-',
-              mata_pelajaran: pkg.mata_pelajaran,
-              kode_soal: cleanKode,
-              skor: 0,
-              waktu_selesai: `DISKUALIFIKASI (${alasanBersih}${posisiInfo})`,
-              detail_jawaban_json: lastAnswersObj
-            });
-          }
-
-          return { success: true, mode: 'disqualified' };
-        }
-
-        const savedAnswers = localSnapshot ? (localSnapshot.answers || {}) : {};
-        return await SUPABASE_HANDLERS.submitTkaExam(cleanNisn, cleanKode, savedAnswers);
-      },
-
       async getTeachersAdmin() {
         ensureSupabaseReady();
         const { data, error } = await sbClient.from('guru').select('*').order('id', { ascending: true }).range(0, 999);
@@ -2307,7 +2217,7 @@
       async getNilaiWithItemAnalysis(filters = {}) {
         ensureSupabaseReady();
 
-        let query = sbClient.from('nilai').select('*').order('id', { ascending: true }).range(0, 9999);
+        let query = sbClient.from('nilai').select('*').order('id', { ascending: true }).range(0, 1999);
         if (filters.mapel) query = query.eq('mata_pelajaran', filters.mapel);
         if (filters.kelas) query = query.eq('kelas', filters.kelas);
         if (filters.ruang) query = query.eq('ruang', filters.ruang);
@@ -2407,10 +2317,6 @@
             if (filters.kelas && sKelas !== filters.kelas) return;
             if (filters.ruang && sRuang !== filters.ruang) return;
 
-            const ketStatus = String(s.status || 'Aktif') === 'Tidak Aktif'
-              ? `TERBLOKIR (${s.keterangan_pelanggaran || 'Pelanggaran'})`
-              : 'BELUM UJIAN / BELUM KIRIM';
-
             records.push({
               nisn: sNisn,
               nama: s.nama_lengkap,
@@ -2420,7 +2326,7 @@
               mata: filters.mapel,
               kodeSoal: '-',
               score: '0',
-              waktu: ketStatus,
+              waktu: 'BELUM UJIAN / BELUM KIRIM',
               itemResults: []
             });
           });
@@ -2474,8 +2380,8 @@
     })();
 
     /* =======================================================================
-- 1. STATE GLOBAL APLIKASI
-- ======================================================================= */
+     * 1. STATE GLOBAL APLIKASI
+     * ======================================================================= */
     const APP_STATE = {
       student: null,
       exam: {
@@ -2490,8 +2396,7 @@
         timerInterval: null,
         wakeLock: null,
         wakeLockKeepAliveInterval: null,
-        noSleepVideoEl: null,
-        initialScreenWidth: window.innerWidth
+        noSleepVideoEl: null
       },
       staff: null,
       adminData: {
@@ -2513,12 +2418,80 @@
     };
 
     /* =======================================================================
-- 2. INISIALISASI HALAMAN
-- ======================================================================= */
+     * 2. INISIALISASI HALAMAN & AUTO-RESUME LOKAL (TANPA NARIK SERVER)
+     * ======================================================================= */
     window.addEventListener('DOMContentLoaded', () => {
       bootstrapInitialPageFast();
-      setupAntiCheatListeners();
+      tryRestoreLocalExamSession();
     });
+
+    function getLocalExamStorageKey(nisn, mapel) {
+      return `SIPENA_LOCAL_PROGRESS_${String(nisn || '').trim()}_${String(mapel || '').trim()}`;
+    }
+
+    function saveExamProgressLocalOnly() {
+      if (!APP_STATE.exam.active || !APP_STATE.student) return;
+      const snapshot = {
+        student: APP_STATE.student,
+        kodeSoal: APP_STATE.exam.kodeSoal,
+        questions: APP_STATE.exam.questions,
+        currentIndex: APP_STATE.exam.currentIndex,
+        answers: APP_STATE.exam.answers,
+        ragu: APP_STATE.exam.ragu,
+        durationSeconds: APP_STATE.exam.durationSeconds,
+        savedAt: Date.now()
+      };
+      try {
+        const key = getLocalExamStorageKey(APP_STATE.student.nisn, APP_STATE.student.mataPelajaran);
+        localStorage.setItem(key, JSON.stringify(snapshot));
+        localStorage.setItem('SIPENA_LAST_ACTIVE_SESSION_KEY', key);
+      } catch (e) { }
+    }
+
+    function clearLocalExamSession() {
+      try {
+        if (APP_STATE.student) {
+          const key = getLocalExamStorageKey(APP_STATE.student.nisn, APP_STATE.student.mataPelajaran);
+          localStorage.removeItem(key);
+        }
+        const lastKey = localStorage.getItem('SIPENA_LAST_ACTIVE_SESSION_KEY');
+        if (lastKey) localStorage.removeItem(lastKey);
+        localStorage.removeItem('SIPENA_LAST_ACTIVE_SESSION_KEY');
+      } catch (e) { }
+    }
+
+    function tryRestoreLocalExamSession() {
+      try {
+        const lastKey = localStorage.getItem('SIPENA_LAST_ACTIVE_SESSION_KEY');
+        if (!lastKey) return;
+        const raw = localStorage.getItem(lastKey);
+        if (!raw) return;
+        const snap = JSON.parse(raw);
+        if (!snap || !snap.student || !Array.isArray(snap.questions) || !snap.questions.length) return;
+
+        // Batas maksimal pemulihan lokal 4 jam
+        if (snap.savedAt && (Date.now() - snap.savedAt) > 4 * 3600 * 1000) {
+          localStorage.removeItem(lastKey);
+          return;
+        }
+
+        APP_STATE.student = snap.student;
+        APP_STATE.exam.active = true;
+        APP_STATE.exam.submitting = false;
+        APP_STATE.exam.kodeSoal = snap.kodeSoal;
+        APP_STATE.exam.questions = snap.questions;
+        APP_STATE.exam.currentIndex = snap.currentIndex || 0;
+        APP_STATE.exam.answers = snap.answers || {};
+        APP_STATE.exam.ragu = snap.ragu || {};
+        APP_STATE.exam.durationSeconds = Number(snap.durationSeconds) > 0 ? Number(snap.durationSeconds) : 1800;
+
+        switchMainView('view-student-exam');
+        activateExamWatermark();
+        startExamTimer();
+        renderExamQuestion();
+        renderExamNumberGrid();
+      } catch (e) { }
+    }
 
     function showSystemNotice(message, title = 'Pemberitahuan Sistem', isDanger = false) {
       const modal = document.getElementById('modal-system-notice');
@@ -2531,7 +2504,7 @@
 
       if (isDanger) {
         iconWrap.className = 'w-14 h-14 mx-auto rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center text-2xl';
-        iconWrap.innerHTML = '<i class="fas fa-shield-alt"></i>';
+        iconWrap.innerHTML = '<i class="fas fa-exclamation-circle"></i>';
       } else {
         iconWrap.className = 'w-14 h-14 mx-auto rounded-2xl bg-blue-100 text-blue-600 flex items-center justify-center text-2xl';
         iconWrap.innerHTML = '<i class="fas fa-info-circle"></i>';
@@ -2657,14 +2630,41 @@
     }
 
     /* =======================================================================
-- 3. LOGIN PESERTA & KONFIRMASI TOKEN
-- ======================================================================= */
+     * 3. LOGIN PESERTA & KONFIRMASI TOKEN
+     * ======================================================================= */
     function handleStudentLogin(e) {
       e.preventDefault();
       const nisn = document.getElementById('login-nisn').value.trim();
       const tingkat = document.getElementById('login-tingkat').value;
       const kelas = document.getElementById('login-kelas').value;
       const mapel = document.getElementById('login-mapel').value;
+
+      // Cek apakah ada sesi lokal yang belum selesai untuk NISN & Mapel ini
+      try {
+        const localKey = getLocalExamStorageKey(nisn, mapel);
+        const rawLocal = localStorage.getItem(localKey);
+        if (rawLocal) {
+          const snap = JSON.parse(rawLocal);
+          if (snap && snap.student && Array.isArray(snap.questions) && snap.questions.length > 0) {
+            APP_STATE.student = snap.student;
+            APP_STATE.exam.active = true;
+            APP_STATE.exam.submitting = false;
+            APP_STATE.exam.kodeSoal = snap.kodeSoal;
+            APP_STATE.exam.questions = snap.questions;
+            APP_STATE.exam.currentIndex = snap.currentIndex || 0;
+            APP_STATE.exam.answers = snap.answers || {};
+            APP_STATE.exam.ragu = snap.ragu || {};
+            APP_STATE.exam.durationSeconds = Number(snap.durationSeconds) > 0 ? Number(snap.durationSeconds) : 1800;
+
+            switchMainView('view-student-exam');
+            activateExamWatermark();
+            startExamTimer();
+            renderExamQuestion();
+            renderExamNumberGrid();
+            return;
+          }
+        }
+      } catch (err) { }
 
       const btn = document.getElementById('btn-student-login');
       btn.disabled = true;
@@ -2725,10 +2725,10 @@
           APP_STATE.exam.answers = {};
           APP_STATE.exam.ragu = {};
           APP_STATE.exam.durationSeconds = (Number(res.durationMinutes) || 60) * 60;
-          APP_STATE.exam.initialScreenWidth = window.innerWidth;
 
+          saveExamProgressLocalOnly();
           switchMainView('view-student-exam');
-          activateExamWatermarkAndShield();
+          activateExamWatermark();
           updateFullscreenBannerState();
           startExamTimer();
           renderExamQuestion();
@@ -2743,77 +2743,20 @@
     }
 
     /* =======================================================================
-- 4. KEAMANAN UJIAN TOTAL (OTOMATIS NILAI 0 SAAT MELANGGAR)
-- ======================================================================= */
-    let EXAM_DOM_OBSERVER = null;
-    const IS_IPAD_OR_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
-      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-
-    function getDeviceLabelShort() {
-      const ua = navigator.userAgent || '';
-      if (/iPad/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) return 'iPad';
-      if (/iPhone/.test(ua)) return 'iPhone';
-      if (/Android/.test(ua)) return 'Android';
-      if (/Windows/.test(ua)) return 'Windows PC';
-      if (/Mac/.test(ua)) return 'MacBook';
-      return 'Perangkat Lain';
-    }
-
-    function activateExamWatermarkAndShield() {
+     * 4. WATERMARK & WAKELOCK LAYAR (TANPA ANTI-CHEAT PEMBLOKIR AKUN)
+     * ======================================================================= */
+    function activateExamWatermark() {
       const wm = document.getElementById('exam-watermark-overlay');
       if (wm && APP_STATE.student) {
         const stamp = `${APP_STATE.student.nama} • ${APP_STATE.student.nisn} • ${APP_STATE.student.kelas}`;
         wm.innerHTML = Array.from({ length: 24 }, () => `<span>${stamp}</span>`).join('');
         wm.style.display = 'flex';
       }
-      startExtensionInjectionGuard();
     }
 
-    function hideExamWatermarkAndCurtain() {
+    function hideExamWatermark() {
       const wm = document.getElementById('exam-watermark-overlay');
-      const curtain = document.getElementById('exam-privacy-curtain');
-      const hardlock = document.getElementById('exam-fullscreen-hardlock');
       if (wm) wm.style.display = 'none';
-      if (curtain) curtain.style.display = 'none';
-      if (hardlock) hardlock.classList.add('hidden');
-      if (EXAM_DOM_OBSERVER) {
-        EXAM_DOM_OBSERVER.disconnect();
-        EXAM_DOM_OBSERVER = null;
-      }
-    }
-
-    function setPrivacyCurtain(show) {
-      const curtain = document.getElementById('exam-privacy-curtain');
-      if (!curtain) return;
-      const isVisible = !!(show && APP_STATE.exam.active);
-      curtain.style.display = isVisible ? 'flex' : 'none';
-      if (isVisible && navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText('').catch(() => { });
-      }
-    }
-
-    function startExtensionInjectionGuard() {
-      if (EXAM_DOM_OBSERVER) EXAM_DOM_OBSERVER.disconnect();
-      EXAM_DOM_OBSERVER = new MutationObserver((mutations) => {
-        if (!APP_STATE.exam.active || APP_STATE.exam.submitting) return;
-        for (const m of mutations) {
-          for (const node of m.addedNodes) {
-            if (node.nodeType !== 1) continue;
-            const rawId = String(node.id || '').toLowerCase();
-            const rawCls = typeof node.className === 'string' ? node.className.toLowerCase() : '';
-            const combined = rawId + ' ' + rawCls;
-
-            if (combined.includes('mjx') || combined.includes('mathjax')) continue;
-
-            const aiKeywords = ['monica-', 'sider-', 'merlin-', 'chatgpt-sidebar', 'maxai-', 'harpa-'];
-            if (aiKeywords.some(kw => combined.includes(kw))) {
-              triggerCheatViolation(`EKSTENSI AI TERDETEKSI (${node.tagName})`);
-              return;
-            }
-          }
-        }
-      });
-      EXAM_DOM_OBSERVER.observe(document.body, { childList: true, subtree: false });
     }
 
     function isFullscreenActive() {
@@ -2863,41 +2806,6 @@
           }
         }
       } catch (e) { }
-
-      try {
-        if (!APP_STATE.exam.noSleepVideoEl) {
-          const vid = document.createElement('video');
-          vid.setAttribute('playsinline', '');
-          vid.setAttribute('muted', '');
-          vid.setAttribute('loop', '');
-          vid.muted = true;
-          vid.loop = true;
-          vid.style.position = 'fixed';
-          vid.style.width = '1px';
-          vid.style.height = '1px';
-          vid.style.opacity = '0.01';
-          vid.style.pointerEvents = 'none';
-          vid.style.bottom = '0';
-          vid.style.right = '0';
-
-          const canvas = document.createElement('canvas');
-          canvas.width = 2;
-          canvas.height = 2;
-          const ctx = canvas.getContext('2d');
-          if (ctx) {
-            ctx.fillStyle = '#000000';
-            ctx.fillRect(0, 0, 2, 2);
-          }
-          if (canvas.captureStream) {
-            vid.srcObject = canvas.captureStream(1);
-          }
-          document.body.appendChild(vid);
-          APP_STATE.exam.noSleepVideoEl = vid;
-        }
-        if (APP_STATE.exam.noSleepVideoEl && APP_STATE.exam.noSleepVideoEl.paused) {
-          APP_STATE.exam.noSleepVideoEl.play().catch(() => { });
-        }
-      } catch (e) { }
     }
 
     function startWakeLockKeepAliveLoop() {
@@ -2910,7 +2818,7 @@
         if (!document.hidden) {
           acquireScreenWakeLock();
         }
-      }, 8000);
+      }, 10000);
     }
 
     function stopWakeLockKeepAliveLoop() {
@@ -2922,285 +2830,11 @@
           APP_STATE.exam.wakeLock = null;
         }
       } catch (e) { }
-      try {
-        if (APP_STATE.exam.noSleepVideoEl) {
-          APP_STATE.exam.noSleepVideoEl.pause();
-          APP_STATE.exam.noSleepVideoEl.srcObject = null;
-          APP_STATE.exam.noSleepVideoEl.remove();
-          APP_STATE.exam.noSleepVideoEl = null;
-        }
-      } catch (e) { }
-    }
-
-    function setupAntiCheatListeners() {
-      let FS_EXIT_COUNT = 0;
-      let FS_HARDLOCK_TIMER = null;
-
-      window.recoverFullscreenFromHardlock = async function () {
-        clearInterval(FS_HARDLOCK_TIMER);
-        document.getElementById('exam-fullscreen-hardlock')?.classList.add('hidden');
-        await requestFullScreenAndWakeLock();
-      };
-
-      ['touchstart', 'mousemove', 'click', 'keydown', 'scroll'].forEach(evt => {
-        document.addEventListener(evt, () => {
-          if (APP_STATE.exam.active && !document.hidden) {
-            acquireScreenWakeLock();
-          }
-        }, { passive: true });
-      });
-
-      document.addEventListener('contextmenu', (e) => {
-        if (APP_STATE.exam.active) {
-          e.preventDefault();
-          triggerCheatViolation('KLIK KANAN / BUKA MENU');
-        }
-      });
-
-      ['copy', 'cut'].forEach(evt => {
-        document.addEventListener(evt, (e) => {
-          if (APP_STATE.exam.active) {
-            e.preventDefault();
-            triggerCheatViolation(`COBA ${evt.toUpperCase()} SOAL`);
-          }
-        });
-      });
-
-      document.addEventListener('dragstart', (e) => {
-        if (APP_STATE.exam.active && !e.target.classList?.contains('match-chip')) {
-          e.preventDefault();
-          triggerCheatViolation('COBA SERET / DRAG TEKS SOAL');
-        }
-      });
-
-      document.addEventListener('keydown', (e) => {
-        if (!APP_STATE.exam.active) return;
-        const key = String(e.key || '').toUpperCase();
-
-        if (
-          e.key === 'PrintScreen' ||
-          (e.metaKey && e.shiftKey && ['3', '4', '5', 'S'].includes(key)) ||
-          (e.ctrlKey && e.shiftKey && key === 'S')
-        ) {
-          e.preventDefault();
-          setPrivacyCurtain(true);
-          triggerCheatViolation('COBA SCREENSHOT LAYAR');
-          return false;
-        }
-
-        const isInspectOrSystem =
-          e.key === 'F12' ||
-          e.key === 'F3' ||
-          (e.ctrlKey && e.shiftKey && ['I', 'J', 'C', 'K'].includes(key)) ||
-          (e.metaKey && e.altKey && ['I', 'J', 'C'].includes(key)) ||
-          (e.ctrlKey && ['U', 'S', 'P', 'F', 'H', 'G'].includes(key));
-
-        if (isInspectOrSystem) {
-          e.preventDefault();
-          e.stopPropagation();
-          triggerCheatViolation(`COBA BUKA INSPECT / PINTASAN SISTEM (${e.ctrlKey ? 'Ctrl+' : ''}${key})`);
-          return false;
-        }
-
-        const isCopyShortcut =
-          ((e.ctrlKey || e.metaKey) && ['C', 'A', 'X', 'V'].includes(key)) ||
-          (e.ctrlKey && e.key === 'Insert') ||
-          (e.shiftKey && e.key === 'Delete');
-
-        if (isCopyShortcut) {
-          e.preventDefault();
-          e.stopPropagation();
-          triggerCheatViolation(`COBA COPY / POTONG SOAL (${e.ctrlKey ? 'Ctrl+' : 'Shift+'}${e.key})`);
-          return false;
-        }
-
-        if ((e.ctrlKey || e.metaKey) && ['+', '-', '=', '_', '0'].includes(e.key)) {
-          e.preventDefault();
-          e.stopPropagation();
-          triggerCheatViolation('COBA ZOOM IN / ZOOM OUT LAYAR');
-          return false;
-        }
-      });
-
-      document.addEventListener('keyup', (e) => {
-        if (APP_STATE.exam.active && e.key === 'PrintScreen') {
-          setPrivacyCurtain(true);
-          triggerCheatViolation('COBA SCREENSHOT LAYAR');
-        }
-      });
-
-      document.addEventListener('wheel', (e) => {
-        if (APP_STATE.exam.active && e.ctrlKey) {
-          e.preventDefault();
-          triggerCheatViolation('COBA ZOOM LAYAR (Ctrl + Scroll)');
-        }
-      }, { passive: false });
-
-      ['fullscreenchange', 'webkitfullscreenchange', 'msfullscreenchange'].forEach(evt => {
-        document.addEventListener(evt, () => {
-          updateFullscreenBannerState();
-          if (!APP_STATE.exam.active || APP_STATE.exam.submitting || IS_IPAD_OR_IOS) return;
-
-          if (isFullscreenActive()) {
-            clearInterval(FS_HARDLOCK_TIMER);
-            document.getElementById('exam-fullscreen-hardlock')?.classList.add('hidden');
-            return;
-          }
-
-          FS_EXIT_COUNT++;
-          if (FS_EXIT_COUNT >= 2) {
-            clearInterval(FS_HARDLOCK_TIMER);
-            document.getElementById('exam-fullscreen-hardlock')?.classList.add('hidden');
-            triggerCheatViolation('MENGAKALI / KELUAR LAYAR PENUH BERULANG KALI (2x)');
-            return;
-          }
-
-          const hardlockEl = document.getElementById('exam-fullscreen-hardlock');
-          const cdEl = document.getElementById('fs-lock-countdown');
-          let secLeft = 5;
-          if (cdEl) cdEl.textContent = secLeft;
-          if (hardlockEl) hardlockEl.classList.remove('hidden');
-
-          clearInterval(FS_HARDLOCK_TIMER);
-          FS_HARDLOCK_TIMER = setInterval(() => {
-            if (!APP_STATE.exam.active || isFullscreenActive()) {
-              clearInterval(FS_HARDLOCK_TIMER);
-              if (hardlockEl) hardlockEl.classList.add('hidden');
-              return;
-            }
-            secLeft--;
-            if (cdEl) cdEl.textContent = Math.max(0, secLeft);
-            if (secLeft <= 0) {
-              clearInterval(FS_HARDLOCK_TIMER);
-              if (hardlockEl) hardlockEl.classList.add('hidden');
-              triggerCheatViolation('KELUAR DARI LAYAR PENUH (> 5 DETIK)');
-            }
-          }, 1000);
-        });
-      });
-
-      document.addEventListener('visibilitychange', () => {
-        if (!document.hidden && APP_STATE.exam.active) {
-          setPrivacyCurtain(false);
-          requestFullScreenAndWakeLock();
-          return;
-        }
-        if (APP_STATE.exam.active && !APP_STATE.exam.submitting && document.hidden) {
-          setPrivacyCurtain(true);
-          triggerCheatViolation('NYONTEK TAB LAIN / BUKA APLIKASI / LAYAR KELUAR');
-        }
-      });
-
-      window.addEventListener('blur', () => {
-        if (!APP_STATE.exam.active || APP_STATE.exam.submitting) return;
-        setPrivacyCurtain(true);
-        const graceMs = IS_IPAD_OR_IOS ? 1500 : 120;
-        setTimeout(() => {
-          if (!APP_STATE.exam.active || APP_STATE.exam.submitting) return;
-          if (document.hasFocus() && !document.hidden) {
-            setPrivacyCurtain(false);
-            return;
-          }
-          triggerCheatViolation('COBA SCREENSHOT LAYAR / BUKA PENCARIAN & APLIKASI MELAYANG');
-        }, graceMs);
-      });
-
-      const checkViewportTampering = () => {
-        if (!APP_STATE.exam.active || APP_STATE.exam.submitting) return;
-        if (window.visualViewport && window.visualViewport.scale && Math.abs(window.visualViewport.scale - 1) > 0.08) {
-          triggerCheatViolation(`COBA ZOOM IN / ZOOM OUT LAYAR (${Math.round(window.visualViewport.scale * 100)}%)`);
-          return;
-        }
-        const screenW = window.screen.availWidth || window.innerWidth;
-        const curW = window.visualViewport ? window.visualViewport.width : window.innerWidth;
-        const widthRatio = curW / screenW;
-        const minAllowedRatio = IS_IPAD_OR_IOS ? 0.62 : 0.75;
-        if (widthRatio < minAllowedRatio) {
-          triggerCheatViolation(`SPLIT SCREEN / LAYAR DISUSUTKAN (${Math.round(widthRatio * 100)}%)`);
-        }
-      };
-      window.addEventListener('resize', checkViewportTampering);
-      if (window.visualViewport) {
-        window.visualViewport.addEventListener('resize', checkViewportTampering);
-      }
-
-      document.addEventListener('touchstart', (e) => {
-        if (!APP_STATE.exam.active || APP_STATE.exam.submitting) return;
-        if (e.touches && e.touches.length >= 3) {
-          e.preventDefault();
-          setPrivacyCurtain(true);
-          triggerCheatViolation('COBA SCREENSHOT 3 JARI DI HP');
-        }
-      }, { passive: false });
-
-      document.addEventListener('touchmove', (e) => {
-        if (!APP_STATE.exam.active || APP_STATE.exam.submitting) return;
-        if (e.touches && e.touches.length >= 3) {
-          e.preventDefault();
-          setPrivacyCurtain(true);
-          triggerCheatViolation('COBA SCREENSHOT 3 JARI DI HP');
-        }
-      }, { passive: false });
-    }
-
-    function triggerCheatViolation(reason) {
-      if (!APP_STATE.exam.active || APP_STATE.exam.submitting) return;
-
-      const currentNo = (APP_STATE.exam.currentIndex || 0) + 1;
-      const qs = APP_STATE.exam.questions || [];
-      const totalNo = qs.length;
-      let answeredCount = 0;
-      qs.forEach(q => { if (isQuestionAnswered(q)) answeredCount++; });
-
-      const nisn = APP_STATE.student ? APP_STATE.student.nisn : '';
-      const nama = APP_STATE.student ? APP_STATE.student.nama : 'Peserta';
-      const mapel = APP_STATE.student ? APP_STATE.student.mataPelajaran : '-';
-      const kodeSoal = APP_STATE.exam.kodeSoal;
-      const device = getDeviceLabelShort();
-      const waktuKejadian = new Date().toLocaleTimeString('id-ID');
-
-      const fullAuditReason = `${reason} [${device}]`;
-
-      if (nisn && kodeSoal) {
-        google.script.run.forceSubmitOrDisqualifySession(nisn, kodeSoal, true, fullAuditReason, null, {
-          answers: APP_STATE.exam.answers,
-          currentNo,
-          answeredCount,
-          totalQuestions: totalNo
-        });
-      } else if (nisn) {
-        google.script.run.recordWarningAndCheckStatus(nisn, fullAuditReason);
-      }
-
-      APP_STATE.exam.active = false;
-      clearInterval(APP_STATE.exam.timerInterval);
-      stopWakeLockKeepAliveLoop();
-      hideExamWatermarkAndCurtain();
-
-      try {
-        if (isFullscreenActive() && document.exitFullscreen) {
-          document.exitFullscreen();
-        }
-      } catch (e) { }
-
-      switchMainView('view-student-login');
-      showSystemNotice(
-        `<div class="text-left bg-rose-50 border border-rose-200 rounded-2xl p-3.5 space-y-1.5 text-xs text-rose-950">
-          <p><strong>Peserta:</strong> ${nama} (${nisn})</p>
-          <p><strong>Mata Pelajaran:</strong> ${mapel} (${device})</p>
-          <p><strong>Posisi Kejadian:</strong> <span class="px-1.5 py-0.5 bg-rose-200 text-rose-950 font-extrabold rounded">SOAL NO. ${currentNo}</span> (${answeredCount} dari ${totalNo} soal terjawab)</p>
-          <p><strong>Bukti Pelanggaran:</strong> ${reason}</p>
-          <p><strong>Waktu Terdeteksi:</strong> Pukul ${waktuKejadian}</p>
-          <p class="pt-1 text-rose-800 font-bold"><i class="fas fa-ban mr-1"></i> Sesi ujian dihentikan, akun dikunci, dan Nilai 0 otomatis tercatat sesuai tata tertib sekolah.</p>
-        </div>`,
-        'Pelanggaran Keamanan Terdeteksi!',
-        true
-      );
     }
 
     /* =======================================================================
-- 5. TIMER & NAVIGASI SOAL SISWA (4 JENIS SOAL INTERAKTIF)
-- ======================================================================= */
+     * 5. TIMER & NAVIGASI SOAL SISWA (4 JENIS SOAL INTERAKTIF)
+     * ======================================================================= */
     function startExamTimer() {
       clearInterval(APP_STATE.exam.timerInterval);
       updateTimerDisplay();
@@ -3208,6 +2842,9 @@
         if (!APP_STATE.exam.active) return;
         APP_STATE.exam.durationSeconds--;
         updateTimerDisplay();
+        if (APP_STATE.exam.durationSeconds % 5 === 0) {
+          saveExamProgressLocalOnly();
+        }
         if (APP_STATE.exam.durationSeconds <= 0) {
           clearInterval(APP_STATE.exam.timerInterval);
           submitExamNow(true);
@@ -3234,6 +2871,7 @@
       const next = APP_STATE.exam.currentIndex + delta;
       if (next >= 0 && next < APP_STATE.exam.questions.length) {
         APP_STATE.exam.currentIndex = next;
+        saveExamProgressLocalOnly();
         renderExamQuestion();
         renderExamNumberGrid();
       }
@@ -3242,6 +2880,7 @@
     function jumpToQuestion(idx) {
       if (idx >= 0 && idx < APP_STATE.exam.questions.length) {
         APP_STATE.exam.currentIndex = idx;
+        saveExamProgressLocalOnly();
         renderExamQuestion();
         renderExamNumberGrid();
       }
@@ -3251,6 +2890,7 @@
       const q = APP_STATE.exam.questions[APP_STATE.exam.currentIndex];
       if (!q) return;
       APP_STATE.exam.ragu[q.id] = !APP_STATE.exam.ragu[q.id];
+      saveExamProgressLocalOnly();
       renderExamNumberGrid();
     }
 
@@ -3454,6 +3094,7 @@
 
     function selectPgAnswer(qId, letter) {
       APP_STATE.exam.answers[qId] = letter;
+      saveExamProgressLocalOnly();
       renderExamQuestion();
       renderExamNumberGrid();
     }
@@ -3464,6 +3105,7 @@
       if (idx >= 0) cur.splice(idx, 1);
       else cur.push(letter);
       APP_STATE.exam.answers[qId] = cur;
+      saveExamProgressLocalOnly();
       renderExamQuestion();
       renderExamNumberGrid();
     }
@@ -3473,6 +3115,7 @@
         APP_STATE.exam.answers[qId] = {};
       }
       APP_STATE.exam.answers[qId][stIdx] = val;
+      saveExamProgressLocalOnly();
       renderExamQuestion();
       renderExamNumberGrid();
     }
@@ -3520,6 +3163,7 @@
         APP_STATE.exam.answers[qId] = {};
       }
       APP_STATE.exam.answers[qId][lIdx] = val;
+      saveExamProgressLocalOnly();
       renderExamQuestion();
       renderExamNumberGrid();
     }
@@ -3528,14 +3172,15 @@
       e.stopPropagation();
       if (APP_STATE.exam.answers[qId]) {
         delete APP_STATE.exam.answers[qId][lIdx];
+        saveExamProgressLocalOnly();
         renderExamQuestion();
         renderExamNumberGrid();
       }
     }
 
     /* =======================================================================
-- 6. KONFIRMASI & PENGIRIMAN JAWABAN UJIAN (AUTO-SUBMIT SAAT WAKTU HABIS)
-- ======================================================================= */
+     * 6. KONFIRMASI & PENGIRIMAN JAWABAN UJIAN (HANYA SAAT SIMPAN / WAKTU HABIS)
+     * ======================================================================= */
     function openConfirmFinishModal() {
       const qs = APP_STATE.exam.questions || [];
       let answered = 0;
@@ -3577,7 +3222,8 @@
           APP_STATE.exam.submitting = false;
           clearInterval(APP_STATE.exam.timerInterval);
           stopWakeLockKeepAliveLoop();
-          hideExamWatermarkAndCurtain();
+          hideExamWatermark();
+          clearLocalExamSession();
 
           if (btnConfirm) {
             btnConfirm.disabled = false;
@@ -3618,12 +3264,16 @@
       APP_STATE.exam.questions = [];
       APP_STATE.exam.answers = {};
       APP_STATE.exam.ragu = {};
-      hideExamWatermarkAndCurtain();
+      hideExamWatermark();
+      clearLocalExamSession();
       document.getElementById('form-student-login').reset();
       document.getElementById('input-exam-token').value = '';
       switchMainView('view-student-login');
     }
 
+    /* =======================================================================
+     * 7. DASHBOARD ADMIN / GURU / PROKTOR
+     * ======================================================================= */
     function openAdminLoginModal() {
       document.getElementById('staff-login-user').value = '';
       document.getElementById('staff-login-pass').value = '';
@@ -3795,7 +3445,7 @@
         if (APP_STATE.staff.role === 'guru') return;
         loadSiswaAdmin();
         loadNilaiAdmin();
-      }, 6000);
+      }, 15000);
     }
 
     /* --- PAKET SOAL & BUTIR SOAL --- */
@@ -4497,7 +4147,7 @@
       }).bulkSaveQuestionItems(pkgCode, parsedQuestions);
     }
 
-    /* --- DATA SISWA / PESERTA (STATUS PENGUMPULAN + AUDIT AKTIVASI & PELANGGARAN) --- */
+    /* --- DATA SISWA / PESERTA --- */
     function loadSiswaAdmin() {
       google.script.run.withSuccessHandler(list => {
         APP_STATE.adminData.siswaList = list || [];
@@ -4601,43 +4251,6 @@
           </tr>
         `;
       }).join('');
-    }
-
-    let ACTIVE_PROCTOR_TARGET = null;
-    function openProctorActionModal(nisn, nama, kodeSoal, progText) {
-      ACTIVE_PROCTOR_TARGET = { nisn, nama, kodeSoal };
-      document.getElementById('proc-act-nama').textContent = nama;
-      document.getElementById('proc-act-nisn').textContent = nisn;
-      document.getElementById('proc-act-kode').textContent = kodeSoal;
-      document.getElementById('proc-act-prog').textContent = progText;
-      document.getElementById('proc-act-reason').value = '';
-      document.getElementById('modal-proctor-action').classList.remove('hidden');
-    }
-
-    function executeProctorAction(isDisqualified) {
-      if (!ACTIVE_PROCTOR_TARGET) return;
-      const reason = document.getElementById('proc-act-reason').value.trim();
-      if (isDisqualified && !reason) {
-        return showSystemNotice('Tuliskan alasan pelanggaran pada kolom catatan terlebih dahulu sebagai bukti Berita Acara.');
-      }
-      const { nisn, kodeSoal } = ACTIVE_PROCTOR_TARGET;
-      const staffInfo = APP_STATE.staff ? {
-        name: APP_STATE.staff.name,
-        username: APP_STATE.staff.username || '',
-        role: APP_STATE.staff.role
-      } : null;
-
-      google.script.run.withSuccessHandler(() => {
-        document.getElementById('modal-proctor-action').classList.add('hidden');
-        loadSiswaAdmin();
-        loadNilaiAdmin();
-        showSystemNotice(
-          isDisqualified
-            ? 'Peserta telah didiskualifikasi, akun dikunci, dan Nilai 0 tercatat di Rekap Nilai.'
-            : 'Jawaban terakhir peserta berhasil ditarik, dihitung, dan masuk ke Rekap Nilai.',
-          'Tindakan Berhasil'
-        );
-      }).forceSubmitOrDisqualifySession(nisn, kodeSoal, isDisqualified, reason, staffInfo, null);
     }
 
     function openSiswaModal() {
